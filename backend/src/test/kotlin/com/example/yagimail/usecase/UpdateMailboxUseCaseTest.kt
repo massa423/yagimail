@@ -2,6 +2,7 @@ package com.example.yagimail.usecase
 
 import com.example.yagimail.TEST_MAILBOX_ID
 import com.example.yagimail.TEST_USER_ID
+import com.example.yagimail.domain.gateway.FolderListSnapshotRepository
 import com.example.yagimail.domain.gateway.MailConnectionVerifier
 import com.example.yagimail.domain.gateway.MailboxRepository
 import com.example.yagimail.domain.model.MailConnectionException
@@ -19,14 +20,29 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.SimpleTransactionStatus
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class UpdateMailboxUseCaseTest {
     private val mailboxRepository = mock(MailboxRepository::class.java)
+    private val snapshotRepository = mock(FolderListSnapshotRepository::class.java)
     private val verifier = mock(MailConnectionVerifier::class.java)
-    private val useCase = UpdateMailboxUseCase(MailboxResolver(mailboxRepository), mailboxRepository, verifier)
+    private val transactionManager =
+        mock(PlatformTransactionManager::class.java).also {
+            given(it.getTransaction(any())).willReturn(SimpleTransactionStatus())
+        }
+    private val useCase =
+        UpdateMailboxUseCase(
+            MailboxResolver(mailboxRepository),
+            mailboxRepository,
+            snapshotRepository,
+            verifier,
+            TransactionTemplate(transactionManager),
+        )
 
     private val current = testMailbox(imapPassword = "old-imap", smtpPassword = "old-smtp")
     private val input =
@@ -55,6 +71,13 @@ class UpdateMailboxUseCaseTest {
     }
 
     @Test
+    fun `保存したフォルダ一覧は前の設定のものなので削除する`() {
+        useCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, input)
+
+        verify(snapshotRepository).delete(TEST_MAILBOX_ID)
+    }
+
+    @Test
     fun `接続できなければ保存しない`() {
         willThrow(MailConnectionException(MailServerTarget.SMTP, MailConnectionFailure.TLS))
             .given(verifier)
@@ -63,6 +86,7 @@ class UpdateMailboxUseCaseTest {
         assertFailsWith<MailConnectionException> { useCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, input) }
 
         verify(mailboxRepository, never()).update(any(Mailbox::class.java) ?: current)
+        verifyNoInteractions(snapshotRepository)
     }
 
     @Test

@@ -85,13 +85,12 @@ class ImapFolderGateway(
             else -> systemFolderMap[fullName.lowercase()]
         }
 
+    // 開かずに数える。開いていないフォルダーの件数は STATUS で取られ、結果が少しの間キャッシュされるので
+    // 2 つの件数で 1 往復で済む (開くと EXAMINE・SEARCH UNSEEN・CLOSE の 3 往復)。
+    // STATUS が使えないサーバーでは未読数が -1 になるので 0 にする
     private fun getMessageCounts(folder: MailFolder): Pair<Int, Int> =
         try {
-            folder.open(MailFolder.READ_ONLY)
-            val total = folder.messageCount
-            val unread = folder.unreadMessageCount
-            folder.close(false)
-            Pair(total, unread)
+            Pair(folder.messageCount, maxOf(0, folder.unreadMessageCount))
         } catch (e: Exception) {
             logger.warn("フォルダ \"${folder.fullName}\" のメッセージ数取得に失敗しました: ${e.message}")
             Pair(0, 0)
