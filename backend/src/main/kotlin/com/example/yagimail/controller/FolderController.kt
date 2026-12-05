@@ -3,7 +3,10 @@ package com.example.yagimail.controller
 import com.example.yagimail.domain.model.Folder
 import com.example.yagimail.usecase.GetFolderListUseCase
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
+import java.security.Principal
+import java.util.UUID
 
 data class FolderResponse(
     val id: String,
@@ -21,9 +24,12 @@ data class FolderListResponse(
 class FolderController(
     private val getFolderListUseCase: GetFolderListUseCase,
 ) {
-    @GetMapping("/api/v1/folders")
-    fun folderList(): FolderListResponse {
-        val folders = getFolderListUseCase.execute()
+    @GetMapping("/api/v1/mailboxes/{mailboxId}/folders")
+    fun folderList(
+        principal: Principal,
+        @PathVariable mailboxId: UUID,
+    ): FolderListResponse {
+        val folders = getFolderListUseCase.execute(principal.userId(), mailboxId)
         return FolderListResponse(
             folders = folders.map { it.toResponse() },
         )

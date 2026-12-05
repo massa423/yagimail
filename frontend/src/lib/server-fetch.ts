@@ -1,7 +1,16 @@
 import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 
+export function backendUrl(): string {
+  return process.env.BACKEND_URL ?? 'http://localhost:8080';
+}
+
+/**
+ * fetch for Server Actions and Server Components. Forwards the auth_token
+ * cookie to the backend and redirects to the login page on 401.
+ */
 export async function serverFetch(
-  url: string,
+  path: string,
   init?: RequestInit,
 ): Promise<Response> {
   const cookieStore = await cookies();
@@ -15,5 +24,9 @@ export async function serverFetch(
     headers['Cookie'] = `auth_token=${authToken.value}`;
   }
 
-  return fetch(url, { ...init, headers });
+  const res = await fetch(`${backendUrl()}${path}`, { ...init, headers });
+  if (res.status === 401) {
+    redirect('/login');
+  }
+  return res;
 }

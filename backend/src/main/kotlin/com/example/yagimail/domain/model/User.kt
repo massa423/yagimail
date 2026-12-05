@@ -1,7 +1,10 @@
 package com.example.yagimail.domain.model
 
-data class AuthUser(
-    val sub: String,
+import java.util.UUID
+
+data class User(
+    val id: UUID,
+    val googleSub: String,
     val email: String,
     val name: String,
 )

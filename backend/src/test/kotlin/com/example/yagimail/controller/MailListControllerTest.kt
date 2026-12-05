@@ -1,5 +1,8 @@
 package com.example.yagimail.controller
 
+import com.example.yagimail.TEST_MAILBOX_ID
+import com.example.yagimail.TEST_USER_ID
+import com.example.yagimail.asTestUser
 import com.example.yagimail.domain.model.MailItem
 import com.example.yagimail.usecase.GetMailListUseCase
 import org.junit.jupiter.api.Test
@@ -22,7 +25,7 @@ class MailListControllerTest {
     private lateinit var getMailListUseCase: GetMailListUseCase
 
     @Test
-    fun `GET api v1 folders folderId mails は指定フォルダのメール一覧を返す`() {
+    fun `GET api v1 mailboxes mailboxId folders folderId mails は指定フォルダのメール一覧を返す`() {
         val mockMails =
             listOf(
                 MailItem(
@@ -44,10 +47,10 @@ class MailListControllerTest {
                     senderIcon = "user",
                 ),
             )
-        given(getMailListUseCase.execute("INBOX", 100, 0)).willReturn(mockMails)
+        given(getMailListUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", 100, 0)).willReturn(mockMails)
 
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails").asTestUser())
             .andExpect(status().isOk())
             .andExpect(jsonPath("$").isArray())
             .andExpect(jsonPath("$.length()").value(2))
@@ -60,55 +63,55 @@ class MailListControllerTest {
     }
 
     @Test
-    fun `GET api v1 folders folderId mails はlimitとoffsetパラメータを正しく渡す`() {
-        given(getMailListUseCase.execute("INBOX", 50, 100)).willReturn(emptyList())
+    fun `GET api v1 mailboxes mailboxId folders folderId mails はlimitとoffsetパラメータを正しく渡す`() {
+        given(getMailListUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", 50, 100)).willReturn(emptyList())
 
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails?limit=50&offset=100"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?limit=50&offset=100").asTestUser())
             .andExpect(status().isOk())
     }
 
     @Test
-    fun `GET api v1 folders folderId mails はlimitが0の場合400を返す`() {
+    fun `GET api v1 mailboxes mailboxId folders folderId mails はlimitが0の場合400を返す`() {
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails?limit=0"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?limit=0").asTestUser())
             .andExpect(status().isBadRequest())
     }
 
     @Test
-    fun `GET api v1 folders folderId mails はlimitが1の場合200を返す`() {
-        given(getMailListUseCase.execute("INBOX", 1, 0)).willReturn(emptyList())
+    fun `GET api v1 mailboxes mailboxId folders folderId mails はlimitが1の場合200を返す`() {
+        given(getMailListUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", 1, 0)).willReturn(emptyList())
 
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails?limit=1"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?limit=1").asTestUser())
             .andExpect(status().isOk())
     }
 
     @Test
-    fun `GET api v1 folders folderId mails はlimitが300の場合200を返す`() {
-        given(getMailListUseCase.execute("INBOX", 300, 0)).willReturn(emptyList())
+    fun `GET api v1 mailboxes mailboxId folders folderId mails はlimitが300の場合200を返す`() {
+        given(getMailListUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", 300, 0)).willReturn(emptyList())
 
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails?limit=300"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?limit=300").asTestUser())
             .andExpect(status().isOk())
     }
 
     @Test
-    fun `GET api v1 folders folderId mails はlimitが301の場合400を返す`() {
+    fun `GET api v1 mailboxes mailboxId folders folderId mails はlimitが301の場合400を返す`() {
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails?limit=301"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?limit=301").asTestUser())
             .andExpect(status().isBadRequest())
     }
 
     @Test
-    fun `GET api v1 folders folderId mails はoffsetが負の場合400を返す`() {
+    fun `GET api v1 mailboxes mailboxId folders folderId mails はoffsetが負の場合400を返す`() {
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails?offset=-1"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?offset=-1").asTestUser())
             .andExpect(status().isBadRequest())
     }
 
     @Test
-    fun `GET api v1 folders folderId mails はURLエンコードされたfolderIdを正しく扱う`() {
+    fun `GET api v1 mailboxes mailboxId folders folderId mails はURLエンコードされたfolderIdを正しく扱う`() {
         val folderId = "My Folder"
         val mockMails =
             listOf(
@@ -122,10 +125,10 @@ class MailListControllerTest {
                     senderIcon = "user",
                 ),
             )
-        given(getMailListUseCase.execute(folderId, 100, 0)).willReturn(mockMails)
+        given(getMailListUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, folderId, 100, 0)).willReturn(mockMails)
 
         mockMvc
-            .perform(get(URI.create("/api/v1/folders/My%20Folder/mails")))
+            .perform(get(URI.create("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/My%20Folder/mails")).asTestUser())
             .andExpect(status().isOk())
             .andExpect(jsonPath("$").isArray())
             .andExpect(jsonPath("$.length()").value(1))

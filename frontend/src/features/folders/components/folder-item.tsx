@@ -6,15 +6,16 @@ import { type MailFolder } from '@/types/mail';
 
 type FolderItemProps = {
   folder: MailFolder;
+  href: string;
   isLast?: boolean;
 };
 
-export default async function FolderItem({ folder, isLast }: FolderItemProps) {
+export default function FolderItem({ folder, href, isLast }: FolderItemProps) {
   return (
     <div>
       <Link
         className="flex items-center justify-between p-4 hover:bg-muted/50 active:bg-muted transition-colors cursor-pointer"
-        href={`/sp/folder/${encodeURIComponent(folder.id)}`}
+        href={href}
       >
         <div className="flex items-center space-x-3">
           <FolderIconMap folderName={folder.name} />

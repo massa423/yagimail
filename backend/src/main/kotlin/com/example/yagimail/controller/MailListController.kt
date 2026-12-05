@@ -7,13 +7,17 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.security.Principal
+import java.util.UUID
 
 @RestController
 class MailListController(
     private val getMailListUseCase: GetMailListUseCase,
 ) {
-    @GetMapping("/api/v1/folders/{folderId}/mails")
+    @GetMapping("/api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails")
     fun mailList(
+        principal: Principal,
+        @PathVariable mailboxId: UUID,
         @PathVariable folderId: String,
         @RequestParam(defaultValue = "100") limit: Int,
         @RequestParam(defaultValue = "0") offset: Int,
@@ -24,6 +28,6 @@ class MailListController(
         if (offset < 0) {
             return ResponseEntity.badRequest().build()
         }
-        return ResponseEntity.ok(getMailListUseCase.execute(folderId, limit, offset))
+        return ResponseEntity.ok(getMailListUseCase.execute(principal.userId(), mailboxId, folderId, limit, offset))
     }
 }

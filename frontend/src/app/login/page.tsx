@@ -1,15 +1,32 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Unbounded } from 'next/font/google';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '@/contexts';
-
-const unbounded = Unbounded({ subsets: ['latin'], weight: ['500'] });
+import { unbounded } from '@/lib/fonts';
 
 export default function LoginPage() {
   const { login } = useAuth();
   const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCredential = async (credential: string) => {
+    setError(null);
+    try {
+      const result = await login(credential);
+      if (result === 'authenticated') {
+        // Full reload so nothing cached from a previous session is reused
+        window.location.assign('/sp');
+      } else if (result === 'signup_required') {
+        router.replace('/signup');
+      } else {
+        setError('This Google account is not allowed to use Yagimail.');
+      }
+    } catch {
+      setError('Sign-in failed. Please try again.');
+    }
+  };
 
   return (
     <div className="relative min-h-dvh overflow-hidden bg-(--envelope) text-(--ink) [--edge:#2c3b66] [--envelope:#0d1630] [--flap:#131e3d] [--ink:#e8edf8] [--ink-muted:#8d9bc0] [--seal:#a8c7ff]">
@@ -56,16 +73,21 @@ export default function LoginPage() {
               shape="pill"
               text="continue_with"
               width={280}
-              onSuccess={async (credentialResponse) => {
+              onSuccess={(credentialResponse) => {
                 if (!credentialResponse.credential) return;
-                await login(credentialResponse.credential);
-                router.replace('/sp');
+                void handleCredential(credentialResponse.credential);
               }}
-              onError={() => console.error('Google login failed')}
+              onError={() => setError('Sign-in failed. Please try again.')}
             />
-            <p className="text-xs text-(--ink-muted)">
-              Sign in to open your inbox
-            </p>
+            {error ? (
+              <p role="alert" className="text-xs text-(--seal)">
+                {error}
+              </p>
+            ) : (
+              <p className="text-xs text-(--ink-muted)">
+                Sign in to open your inbox
+              </p>
+            )}
           </div>
         </div>
       </main>

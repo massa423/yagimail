@@ -1,5 +1,6 @@
 package com.example.yagimail.domain.gateway
 
+import com.example.yagimail.domain.model.Mailbox
 import com.example.yagimail.domain.model.OutgoingMail
 
 interface MailSenderGateway {
@@ -9,5 +10,8 @@ interface MailSenderGateway {
      * 返り値をそのまま [MailGateway.appendToSent] に渡すことで、
      * 送信したメールと Sent フォルダの控えが Message-ID まで含めて同一になる。
      */
-    fun send(mail: OutgoingMail): ByteArray
+    fun send(
+        mailbox: Mailbox,
+        mail: OutgoingMail,
+    ): ByteArray
 }

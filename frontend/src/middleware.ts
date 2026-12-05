@@ -17,6 +17,15 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // /signup is reachable only right after a Google login for an unregistered
+  // account, which sets the signup_token cookie
+  if (pathname.startsWith('/signup')) {
+    if (!request.cookies.get('signup_token')) {
+      return NextResponse.redirect(new URL('/login', request.url));
+    }
+    return NextResponse.next();
+  }
+
   if (!request.cookies.get('auth_token')) {
     return NextResponse.redirect(new URL('/login', request.url));
   }

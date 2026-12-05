@@ -83,6 +83,24 @@
   }
 }
 
+/* サインアップ画面: ログイン画面のフラップが上に縮み、中身 (設定フォーム) が現れる */
+@theme {
+  --animate-flap-settle: flap-settle 0.5s cubic-bezier(0.65, 0, 0.35, 1) both;
+  --animate-sheet-rise: sheet-rise 0.35s 0.3s ease-out both;
+
+  @keyframes flap-settle {
+    from {
+      height: 44dvh;
+    }
+  }
+  @keyframes sheet-rise {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem);
+    }
+  }
+}
+
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);

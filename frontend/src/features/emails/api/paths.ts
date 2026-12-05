@@ -1,19 +1,42 @@
+const mailboxPath = (mailboxId: string): string =>
+  `/api/v1/mailboxes/${encodeURIComponent(mailboxId)}`;
+
+const folderMailsPath = (mailboxId: string, folderId: string): string =>
+  `${mailboxPath(mailboxId)}/folders/${encodeURIComponent(folderId)}/mails`;
+
 export function mailListPath(
+  mailboxId: string,
   folderId: string,
   params: { limit: number; offset: number },
 ): string {
   const { limit, offset } = params;
-  return `/api/v1/folders/${encodeURIComponent(folderId)}/mails?limit=${limit}&offset=${offset}`;
+  return `${folderMailsPath(mailboxId, folderId)}?limit=${limit}&offset=${offset}`;
 }
 
-export function mailDetailPath(folderId: string, mailId: string): string {
-  return `/api/v1/folders/${encodeURIComponent(folderId)}/mails/${encodeURIComponent(mailId)}`;
+export function mailDetailPath(
+  mailboxId: string,
+  folderId: string,
+  mailId: string,
+): string {
+  return `${folderMailsPath(mailboxId, folderId)}/${encodeURIComponent(mailId)}`;
 }
 
-export function sendMailPath(): string {
-  return '/api/v1/mails/send';
+export function mailFlagPath(
+  mailboxId: string,
+  folderId: string,
+  mailId: string,
+): string {
+  return `${mailDetailPath(mailboxId, folderId, mailId)}/flag`;
 }
 
-export function backendUrl(): string {
-  return process.env.BACKEND_URL ?? 'http://localhost:8080';
+export function markReadPath(mailboxId: string, folderId: string): string {
+  return `${folderMailsPath(mailboxId, folderId)}/read`;
+}
+
+export function moveToTrashPath(mailboxId: string, folderId: string): string {
+  return `${folderMailsPath(mailboxId, folderId)}/trash`;
+}
+
+export function sendMailPath(mailboxId: string): string {
+  return `${mailboxPath(mailboxId)}/mails/send`;
 }

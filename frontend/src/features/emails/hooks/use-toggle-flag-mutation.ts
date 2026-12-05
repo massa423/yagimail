@@ -14,7 +14,11 @@ import { type InfiniteData } from '@tanstack/react-query';
 
 const INITIAL_LIMIT = 100;
 
-type Vars = { folderId: string; mailId: string };
+type Vars = {
+  mailboxId: string;
+  folderId: string;
+  mailId: string;
+};
 type Ctx = {
   prevList: InfiniteData<MailItem[], number> | undefined;
   prevDetail: MailDetail | null | undefined;
@@ -24,12 +28,19 @@ export function useToggleFlagMutation() {
   const qc = useQueryClient();
 
   return useMutation<{ isStarred: boolean }, Error, Vars, Ctx>({
-    mutationFn: ({ folderId, mailId }) => toggleFlag(folderId, mailId),
-    onMutate: async ({ folderId, mailId }) => {
-      await qc.cancelQueries({ queryKey: queryKeys.mailsInFolder(folderId) });
+    mutationFn: ({ mailboxId, folderId, mailId }) =>
+      toggleFlag(mailboxId, folderId, mailId),
+    onMutate: async ({ mailboxId, folderId, mailId }) => {
+      await qc.cancelQueries({
+        queryKey: queryKeys.mailsInFolder(mailboxId, folderId),
+      });
 
-      const listKey = queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT);
-      const detailKey = queryKeys.mailDetail(folderId, mailId);
+      const listKey = queryKeys.mailsInFolderInfinite(
+        mailboxId,
+        folderId,
+        INITIAL_LIMIT,
+      );
+      const detailKey = queryKeys.mailDetail(mailboxId, folderId, mailId);
 
       const prevList =
         qc.getQueryData<InfiniteData<MailItem[], number>>(listKey);
@@ -46,23 +57,26 @@ export function useToggleFlagMutation() {
 
       return { prevList, prevDetail };
     },
-    onError: (_err, { folderId, mailId }, ctx) => {
+    onError: (_err, { mailboxId, folderId, mailId }, ctx) => {
       if (!ctx) return;
       qc.setQueryData(
-        queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT),
+        queryKeys.mailsInFolderInfinite(mailboxId, folderId, INITIAL_LIMIT),
         ctx.prevList,
       );
-      qc.setQueryData(queryKeys.mailDetail(folderId, mailId), ctx.prevDetail);
+      qc.setQueryData(
+        queryKeys.mailDetail(mailboxId, folderId, mailId),
+        ctx.prevDetail,
+      );
       toast.error('★の変更に失敗しました');
     },
-    onSuccess: ({ isStarred }, { folderId, mailId }) => {
+    onSuccess: ({ isStarred }, { mailboxId, folderId, mailId }) => {
       qc.setQueryData(
-        queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT),
+        queryKeys.mailsInFolderInfinite(mailboxId, folderId, INITIAL_LIMIT),
         (data: InfiniteData<MailItem[], number> | undefined) =>
           setStarInPages(data, mailId, isStarred),
       );
       qc.setQueryData(
-        queryKeys.mailDetail(folderId, mailId),
+        queryKeys.mailDetail(mailboxId, folderId, mailId),
         (d: MailDetail | null | undefined) => patchDetail(d, { isStarred }),
       );
     },

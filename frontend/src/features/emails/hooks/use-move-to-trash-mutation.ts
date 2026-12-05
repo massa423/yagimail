@@ -14,7 +14,11 @@ import { type InfiniteData } from '@tanstack/react-query';
 
 const INITIAL_LIMIT = 100;
 
-type Vars = { folderId: string; mailIds: string[] };
+type Vars = {
+  mailboxId: string;
+  folderId: string;
+  mailIds: string[];
+};
 type Ctx = {
   prevList: InfiniteData<MailItem[], number> | undefined;
   prevFolders: MailFolder[] | undefined;
@@ -24,13 +28,20 @@ export function useMoveToTrashMutation() {
   const qc = useQueryClient();
 
   return useMutation<void, Error, Vars, Ctx>({
-    mutationFn: ({ folderId, mailIds }) => moveToTrash(folderId, mailIds),
-    onMutate: async ({ folderId, mailIds }) => {
-      await qc.cancelQueries({ queryKey: queryKeys.mailsInFolder(folderId) });
-      await qc.cancelQueries({ queryKey: queryKeys.folders() });
+    mutationFn: ({ mailboxId, folderId, mailIds }) =>
+      moveToTrash(mailboxId, folderId, mailIds),
+    onMutate: async ({ mailboxId, folderId, mailIds }) => {
+      await qc.cancelQueries({
+        queryKey: queryKeys.mailsInFolder(mailboxId, folderId),
+      });
+      await qc.cancelQueries({ queryKey: queryKeys.folders(mailboxId) });
 
-      const listKey = queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT);
-      const foldersKey = queryKeys.folders();
+      const listKey = queryKeys.mailsInFolderInfinite(
+        mailboxId,
+        folderId,
+        INITIAL_LIMIT,
+      );
+      const foldersKey = queryKeys.folders(mailboxId);
       const idSet = new Set(mailIds);
 
       const prevList =
@@ -55,17 +66,17 @@ export function useMoveToTrashMutation() {
 
       return { prevList, prevFolders };
     },
-    onError: (_err, { folderId }, ctx) => {
+    onError: (_err, { mailboxId, folderId }, ctx) => {
       if (!ctx) return;
       qc.setQueryData(
-        queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT),
+        queryKeys.mailsInFolderInfinite(mailboxId, folderId, INITIAL_LIMIT),
         ctx.prevList,
       );
-      qc.setQueryData(queryKeys.folders(), ctx.prevFolders);
+      qc.setQueryData(queryKeys.folders(mailboxId), ctx.prevFolders);
       toast.error('削除に失敗しました');
     },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.folders() });
+    onSettled: (_data, _err, { mailboxId }) => {
+      qc.invalidateQueries({ queryKey: queryKeys.folders(mailboxId) });
     },
   });
 }

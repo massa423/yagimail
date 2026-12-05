@@ -1,11 +1,32 @@
 'use client';
 
+import Link from 'next/link';
 import FolderItem from '@/features/folders/components/folder-item';
 import { Card } from '@/components/ui/card';
 import { useFoldersQuery } from '@/features/folders/hooks/use-folders-query';
+import { folderRoute, settingsRoute } from '@/utils/navigation';
 
-export default function FolderList() {
-  const { data: folders } = useFoldersQuery();
+type FolderListProps = {
+  mailboxId: string;
+};
+
+export default function FolderList({ mailboxId }: FolderListProps) {
+  const { data: folders, isError } = useFoldersQuery(mailboxId);
+
+  // Typically the mail server is down or the saved password no longer works
+  if (isError) {
+    return (
+      <p className="p-6 text-center text-sm text-muted-foreground">
+        Could not load the folders from the mail server.{' '}
+        <Link
+          href={settingsRoute(mailboxId)}
+          className="font-medium text-foreground underline"
+        >
+          Check the mailbox settings
+        </Link>
+      </p>
+    );
+  }
 
   if (!folders) {
     return null;
@@ -18,6 +39,7 @@ export default function FolderList() {
           <FolderItem
             key={folder.id}
             folder={folder}
+            href={folderRoute(mailboxId, folder.id)}
             isLast={index === folders.length - 1}
           />
         ))}

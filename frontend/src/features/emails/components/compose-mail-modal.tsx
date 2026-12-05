@@ -16,6 +16,7 @@ import {
 } from '@/features/emails/schemas/send-mail-schema';
 
 type ComposeMailModalProps = {
+  mailboxId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -29,6 +30,7 @@ const addressFields: { name: AddressFieldName; label: string }[] = [
 ];
 
 export default function ComposeMailModal({
+  mailboxId,
   open,
   onOpenChange,
 }: ComposeMailModalProps) {
@@ -44,12 +46,15 @@ export default function ComposeMailModal({
   });
 
   const onSubmit = (payload: SendMailPayload) => {
-    sendMailMutation.mutate(payload, {
-      onSuccess: () => {
-        reset();
-        onOpenChange(false);
+    sendMailMutation.mutate(
+      { mailboxId, payload },
+      {
+        onSuccess: () => {
+          reset();
+          onOpenChange(false);
+        },
       },
-    });
+    );
   };
 
   return (
