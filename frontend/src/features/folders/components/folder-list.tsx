@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import FolderItem from '@/features/folders/components/folder-item';
 import FolderListSkeleton from '@/features/folders/components/folder-list-skeleton';
+import { LoadError } from '@/components';
 import { Card } from '@/components/ui/card';
 import { useFoldersQuery } from '@/features/folders/hooks/use-folders-query';
 import { folderRoute, settingsRoute } from '@/utils/navigation';
@@ -12,25 +12,22 @@ type FolderListProps = {
 };
 
 export default function FolderList({ mailboxId }: FolderListProps) {
-  const { data: folders, isError } = useFoldersQuery(mailboxId);
+  const { data: folders, isPending, refetch } = useFoldersQuery(mailboxId);
 
-  // Typically the mail server is down or the saved password no longer works
-  if (isError) {
-    return (
-      <p className="p-6 text-center text-sm text-muted-foreground">
-        Could not load the folders from the mail server.{' '}
-        <Link
-          href={settingsRoute(mailboxId)}
-          className="font-medium text-foreground underline"
-        >
-          Check the mailbox settings
-        </Link>
-      </p>
-    );
+  if (isPending) {
+    return <FolderListSkeleton />;
   }
 
+  // A failed background refetch keeps the cached folders, so the error
+  // replaces the list only when nothing has been loaded
   if (!folders) {
-    return <FolderListSkeleton />;
+    return (
+      <LoadError
+        message="Could not load the folders from the mail server."
+        onRetry={() => refetch()}
+        settingsHref={settingsRoute(mailboxId)}
+      />
+    );
   }
 
   return (
