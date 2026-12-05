@@ -68,7 +68,7 @@ The code follows [Bulletproof React](https://github.com/alan2207/bulletproof-rea
 
 ```
 src/
-├── app/            # App Router pages (login, auth/callback, sp/...)
+├── app/            # App Router pages (login, sp/...)
 ├── components/     # Shared components (ui/, providers/)
 ├── contexts/       # React contexts (auth)
 ├── features/

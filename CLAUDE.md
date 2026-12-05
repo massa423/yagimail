@@ -64,7 +64,6 @@ This project follows [Bulletproof React](https://github.com/alan2207/bulletproof
 frontend/src/
 ├── app/                    # Next.js App Router pages
 │   ├── login/              # Google Sign-In page
-│   ├── auth/callback/      # Legacy callback route (redirects to /login)
 │   ├── sp/                 # Mobile-specific pages
 │   │   └── folder/         # [folderName]/ mail list, [folderName]/mail/[emailId]/ mail detail
 │   └── globals.css         # Global styles
