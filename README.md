@@ -141,7 +141,7 @@ The app runs on http://localhost:3000. See [frontend/README.md](frontend/README.
 | GET    | `/api/v1/mailboxes`                                                    | List mailboxes                             |
 | GET    | `/api/v1/mailboxes/{mailboxId}`                                        | Get a mailbox's settings (no passwords)    |
 | PUT    | `/api/v1/mailboxes/{mailboxId}`                                        | Update a mailbox's settings                |
-| GET    | `/api/v1/mailboxes/{mailboxId}/folders`                                | List mail folders                          |
+| GET    | `/api/v1/mailboxes/{mailboxId}/folders`                                | List folders (`cached=true`: last saved)   |
 | GET    | `/api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails`               | List mails (`limit`, `offset`)             |
 | GET    | `/api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/{mailId}`      | Get mail detail (marks as read)            |
 | PATCH  | `/api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/{mailId}/flag` | Toggle star                                |

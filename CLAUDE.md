@@ -116,6 +116,7 @@ gateways/        # Implementations: Imap*/Smtp* gateways via MailSessionFactory,
 - Mailbox-scoped use cases take `(userId, mailboxId, ...)` and load the mailbox with `MailboxResolver`, which throws `MailboxNotFoundException` (→ 404) for another user's mailbox.
 - All mail server connections go through `MailSessionFactory` (TLS verification, timeouts, `MailHostPolicy` rejecting private hosts). Connection failures are `MailConnectionException` (→ 422 with target/reason); other `MessagingException`s → 502 (`ApiExceptionHandler`).
 - Mail IDs are IMAP UIDs; folder IDs are IMAP `fullName`s; mailbox and user IDs are UUIDs.
+- Each IMAP folder-list fetch is saved per mailbox (`folder_list_snapshots`). `GET .../folders?cached=true` returns it without IMAP (`204` if none yet); the frontend shows it as `placeholderData` until the live list arrives. `UpdateMailboxUseCase` deletes it.
 - Controller tests use `@WebMvcTest` + `@MockitoBean` and `.asTestUser()` (`TestFixtures.kt`) to set the principal. Integration tests use `@Import(TestcontainersConfiguration::class)`. Test method names are written in Japanese with backticks.
 
 ### Frontend Stack
