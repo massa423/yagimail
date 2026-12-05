@@ -17,7 +17,8 @@ cp .env.local.example .env.local   # then fill in the values
 pnpm dev
 ```
 
-Open http://localhost:3000. Unauthenticated users are redirected to `/login`.
+Open http://localhost:3000. Unauthenticated users are redirected to `/login`. On the first sign-in with a Google
+account, the app asks for the mailbox's IMAP / SMTP settings on `/signup`.
 
 ### Environment Variables
 
@@ -27,7 +28,8 @@ Open http://localhost:3000. Unauthenticated users are redirected to `/login`.
 | `BACKEND_URL`                  | No       | Backend base URL for Server Actions and server-side fetches. Defaults to `http://localhost:8080`. |
 
 Browser-side requests to `/api/v1/*` and `/api/auth/*` are proxied by the rewrites in
-`next.config.ts`, which are hard-coded to `http://localhost:8080`.
+`next.config.ts`, which are hard-coded to `http://localhost:8080`. The rewrite timeout (`proxyTimeout`) is raised to
+120 seconds because signup waits for the backend to check the IMAP / SMTP connection.
 
 ## Scripts
 
@@ -49,18 +51,21 @@ CI (`.github/workflows/ci.yml`) runs `typecheck`, `lint`, and `format:check` on 
 - Next.js 15 (App Router, Turbopack) / React 19 / TypeScript (strict)
 - Tailwind CSS v4, shadcn/ui (Radix UI), lucide-react
 - TanStack Query for server state (infinite scroll, optimistic updates)
-- React Hook Form + Zod for the compose form
+- React Hook Form + Zod for the compose and mailbox settings forms
 - `@react-oauth/google` for Google Sign-In
 - Sonner for toasts
 
 ## Routes
 
-| Path                                     | Description                 |
-| ---------------------------------------- | --------------------------- |
-| `/login`                                 | Google Sign-In              |
-| `/sp`                                    | Folder list                 |
-| `/sp/folder/[folderName]`                | Mail list (infinite scroll) |
-| `/sp/folder/[folderName]/mail/[emailId]` | Mail detail                 |
+| Path                                                           | Description                                            |
+| -------------------------------------------------------------- | ------------------------------------------------------ |
+| `/login`                                                       | Google Sign-In                                         |
+| `/signup`                                                      | Mailbox setup for a new account (needs `signup_token`) |
+| `/sp`                                                          | Redirects to the user's first mailbox                  |
+| `/sp/mailboxes/[mailboxId]`                                    | Folder list                                            |
+| `/sp/mailboxes/[mailboxId]/folder/[folderName]`                | Mail list (infinite scroll)                            |
+| `/sp/mailboxes/[mailboxId]/folder/[folderName]/mail/[emailId]` | Mail detail                                            |
+| `/sp/mailboxes/[mailboxId]/settings`                           | Mailbox settings and sign-out                          |
 
 ## Directory Structure
 
@@ -68,22 +73,28 @@ The code follows [Bulletproof React](https://github.com/alan2207/bulletproof-rea
 
 ```
 src/
-├── app/            # App Router pages (login, sp/...)
+├── app/            # App Router pages (login, signup, sp/...)
 ├── components/     # Shared components (ui/, providers/)
 ├── contexts/       # React contexts (auth)
 ├── features/
 │   ├── emails/     # Mail list/detail, compose, actions (Server Actions), hooks, schemas
-│   └── folders/    # Folder list
+│   ├── folders/    # Folder list
+│   └── mailboxes/  # Mailbox settings form (signup / settings), signup API, presets
 ├── hooks/          # Shared hooks
-├── lib/            # Preconfigured libraries (QueryClient, query keys, server fetch, cn)
+├── lib/            # Preconfigured libraries (QueryClient, query keys, client / server fetch, cn)
 ├── types/          # Shared types
 ├── utils/          # Utility functions
-└── middleware.ts   # Redirects to /login when the auth_token cookie is missing
+└── middleware.ts   # Redirects to /login without auth_token (or signup_token for /signup)
 ```
 
 ## Data Flow
 
-- **Queries** (folders, mail list, mail detail) are fetched from the browser with TanStack Query
-  through the Next.js rewrites.
-- **Mutations** (star, read/unread, trash, send) run as Server Actions in `features/emails/actions/`,
-  which call the backend at `BACKEND_URL` and forward the `auth_token` cookie via `lib/server-fetch.ts`.
+- **Queries** (folders, mail list, mail detail, mailbox settings) are fetched from the browser with TanStack Query
+  through the Next.js rewrites, using `lib/client-fetch.ts`. Query keys are scoped by mailbox (`lib/query-keys.ts`).
+- **Mutations** (star, read/unread, trash, send, mailbox settings) run as Server Actions in
+  `features/*/actions/`, which call the backend at `BACKEND_URL` and forward the `auth_token` cookie via
+  `lib/server-fetch.ts`. Actions whose errors the UI shows (mailbox settings) return a result object instead of
+  throwing, because thrown Server Action errors lose their message in production builds.
+- **Login and signup** are browser `fetch` calls through the `/api/auth/*` rewrite, because the backend sets the
+  `auth_token` / `signup_token` cookies with `Set-Cookie`.
+- A `401` from the backend sends the user back to `/login` (`clientFetch` and `serverFetch`).

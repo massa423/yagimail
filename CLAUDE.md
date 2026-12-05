@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Yagimail is a mobile-first web email client. It is a monorepo with separate frontend and backend directories:
 
 - **frontend/**: Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS v4
-- **backend/**: Spring Boot 4 + Kotlin REST API that talks to a single IMAP/SMTP mailbox
+- **backend/**: Spring Boot 4 + Kotlin REST API. Stores users and their mailboxes (IMAP/SMTP settings) in PostgreSQL and talks to each mailbox's mail servers
+- **compose.yaml**: PostgreSQL for local development (`docker compose up -d`)
 - **docs/openapi.yaml**: API specification — keep it in sync when changing backend endpoints
 
 See `README.md` for setup and the full list of environment variables.
@@ -37,8 +38,9 @@ Requires `frontend/.env.local` (copy from `.env.local.example`).
 ```bash
 cd backend
 
-./gradlew bootRun       # Run the API (http://localhost:8080); needs env vars, see README.md
-./gradlew test          # Unit tests (uses src/test/resources/application.properties, no env vars needed)
+./gradlew bootRun       # Run the API (http://localhost:8080); needs PostgreSQL (compose.yaml) and env vars, see README.md
+./gradlew test          # Unit + integration tests (src/test/resources/application.properties, no env vars needed;
+                        # integration tests start PostgreSQL with Testcontainers, so Docker/Podman must be running)
 ./gradlew ktlintCheck   # Lint
 ./gradlew ktlintFormat  # Format
 ```
@@ -52,9 +54,10 @@ cd backend
 ### Request / Auth Flow
 
 1. `/login` uses Google Sign-In (`@react-oauth/google`) and posts the ID token to `POST /api/auth/login`.
-2. The backend verifies the token (`VerifyGoogleTokenUseCase`), issues an HS256 JWT (`IssueJwtUseCase`) and sets it in the `auth_token` cookie (HttpOnly, SameSite=Strict).
-3. `JwtCookieFilter` authenticates `/api/v1/**` requests from that cookie. `frontend/src/middleware.ts` redirects to `/login` when the cookie is missing.
-4. Browser-side queries go through the rewrites in `frontend/next.config.ts` (`/api/v1/*`, `/api/auth/*` → `http://localhost:8080`). Mutations are Server Actions in `features/emails/actions/` that call `BACKEND_URL` via `lib/server-fetch.ts`, forwarding the cookie.
+2. The backend verifies the token (`VerifyGoogleTokenUseCase`, `LoginUseCase`). For a registered user it sets the `auth_token` cookie (HS256 JWT, `typ=access`, sub = user UUID). For an unregistered one it sets a 15-minute `signup_token` (`typ=signup`) and the frontend goes to `/signup`; `SIGNUP_ALLOWED_EMAILS` limits who may sign up. Tokens are issued and parsed by `security/JwtTokenService`, cookies are built by `security/AuthCookies` (HttpOnly, SameSite=Strict).
+3. `/signup` posts the first mailbox's settings to `POST /api/auth/signup` (`SignUpUseCase`): it checks the IMAP/SMTP connection, then creates the user and mailbox in one transaction and sets `auth_token`.
+4. `JwtCookieFilter` authenticates `/api/v1/**` requests from `auth_token` (principal name = user ID; `Principal.userId()` in controllers). Unauthenticated requests get `401`. `frontend/src/middleware.ts` redirects to `/login` when the cookie is missing (and gates `/signup` on `signup_token`).
+5. Browser-side queries go through the rewrites in `frontend/next.config.ts` (`/api/v1/*`, `/api/auth/*` → `http://localhost:8080`) using `lib/client-fetch.ts`. Mutations are Server Actions in `features/*/actions/` that call `BACKEND_URL` via `lib/server-fetch.ts`, forwarding the cookie. Both send the user to `/login` on `401`. Login and signup are browser fetches (the backend sets cookies with `Set-Cookie`, which a Server Action would not pass on).
 
 ### Frontend Code Organization (Bulletproof React)
 
@@ -64,49 +67,56 @@ This project follows [Bulletproof React](https://github.com/alan2207/bulletproof
 frontend/src/
 ├── app/                    # Next.js App Router pages
 │   ├── login/              # Google Sign-In page
-│   ├── sp/                 # Mobile-specific pages
-│   │   └── folder/         # [folderName]/ mail list, [folderName]/mail/[emailId]/ mail detail
+│   ├── signup/             # Mailbox setup for a new account
+│   ├── sp/                 # Mobile-specific pages; /sp redirects to the first mailbox
+│   │   └── mailboxes/[mailboxId]/  # folder list, folder/[folderName]/ mail list, .../mail/[emailId]/ detail, settings/
 │   └── globals.css         # Global styles
 ├── components/             # Shared/reusable components
 │   ├── ui/                 # UI components (shadcn/ui, header, navigation, icons)
 │   └── providers/          # QueryClientProvider
 ├── features/               # Feature-based modules
 │   ├── emails/             # actions/ (Server Actions), api/, components/, hooks/, schemas/, utils/
-│   └── folders/            # api/, components/, hooks/
+│   ├── folders/            # api/, components/, hooks/
+│   └── mailboxes/          # Mailbox settings form, signup API, update action, presets
 ├── hooks/                  # Shared custom hooks
 ├── contexts/               # React contexts (auth)
 ├── types/                  # TypeScript type definitions
 ├── utils/                  # Utility functions
-├── lib/                    # Preconfigured external libraries (QueryClient, query keys, server fetch, cn)
+├── lib/                    # Preconfigured external libraries (QueryClient, query keys, client/server fetch, cn)
 └── middleware.ts           # Auth redirect
 ```
 
 **Key Rules:**
 - **Feature-based architecture**: Group related functionality in `features/` directory
 - **Shared resources**: Put reusable components, hooks, types, and utils at root level
-- **lib/ directory**: Preconfigured external libraries and thin app-wide wrappers around them (QueryClient, TanStack Query keys, server-side `fetch` with cookie forwarding, shadcn's `cn`); no feature-specific logic
+- **lib/ directory**: Preconfigured external libraries and thin app-wide wrappers around them (QueryClient, TanStack Query keys, `fetch` wrappers with cookie forwarding and 401 handling, shadcn's `cn`); no feature-specific logic
 - **Component co-location**: Keep components, their tests, and styles together
 - **Barrel exports**: Use `index.ts` files for clean imports
-- **Server state**: Use TanStack Query (`lib/query-keys.ts` for keys); mutations use optimistic updates via `features/emails/utils/cache-helpers.ts`
+- **Server state**: Use TanStack Query (`lib/query-keys.ts` for keys, scoped under `mailbox(mailboxId)`); mutations use optimistic updates via `features/emails/utils/cache-helpers.ts`
+- **Mailbox scope**: Routes, API paths, query keys and mutation variables all carry `mailboxId`. The UI uses one mailbox per user for now, but don't assume a single mailbox in new code
+- **Server Action errors**: Return a result object for failures the UI must show; thrown errors lose their message in production builds
 
 ### Backend Code Organization
 
 Package `com.example.yagimail` (`backend/src/main/kotlin/com/example/yagimail/`) uses a layered / clean-architecture style:
 
 ```
-config/          # SecurityConfig (stateless, CORS for http://localhost:3000)
-security/        # JwtCookieFilter
-controller/      # REST controllers + request/response DTOs (auth/ for login/logout)
-usecase/         # One class per use case, with an execute() method
+config/          # SecurityConfig (stateless, 401 entry point, CORS for http://localhost:3000)
+security/        # JwtTokenService, JwtCookieFilter, AuthCookies, CredentialCipher (AES-GCM for stored passwords)
+controller/      # REST controllers + request/response DTOs (auth/ for login/signup/logout), ApiExceptionHandler
+usecase/         # One class per use case, with an execute() method; MailboxResolver for ownership checks
 domain/
-├── model/       # Domain models (Folder, MailItem, MailDetail, OutgoingMail, AuthUser)
-└── gateway/     # Gateway interfaces (FolderGateway, MailGateway, MailSenderGateway)
-gateways/        # Implementations: ImapFolderGateway, ImapMailGateway, SmtpMailGateway
+├── model/       # Domain models (User, Mailbox, MailServerSettings, Folder, MailItem, ...) and exceptions
+└── gateway/     # Gateway / repository interfaces (MailGateway, MailConnectionVerifier, UserRepository, MailboxRepository, ...)
+gateways/        # Implementations: Imap*/Smtp* gateways via MailSessionFactory, Jdbc* repositories
 ```
 
-- Controllers depend on use cases; use cases depend on `domain/gateway` interfaces; `gateways/` implements them with Jakarta Mail.
-- Mail IDs are IMAP UIDs; folder IDs are IMAP `fullName`s.
-- Controller tests use `@WebMvcTest` + `@MockitoBean`. Test method names are written in Japanese with backticks.
+- Controllers depend on use cases; use cases depend on `domain/gateway` interfaces; `gateways/` implements them with Jakarta Mail and `JdbcClient`.
+- Schema changes are Flyway migrations in `src/main/resources/db/migration/` (`V<n>__description.sql`).
+- Mailbox-scoped use cases take `(userId, mailboxId, ...)` and load the mailbox with `MailboxResolver`, which throws `MailboxNotFoundException` (→ 404) for another user's mailbox.
+- All mail server connections go through `MailSessionFactory` (TLS verification, timeouts, `MailHostPolicy` rejecting private hosts). Connection failures are `MailConnectionException` (→ 422 with target/reason); other `MessagingException`s → 502 (`ApiExceptionHandler`).
+- Mail IDs are IMAP UIDs; folder IDs are IMAP `fullName`s; mailbox and user IDs are UUIDs.
+- Controller tests use `@WebMvcTest` + `@MockitoBean` and `.asTestUser()` (`TestFixtures.kt`) to set the principal. Integration tests use `@Import(TestcontainersConfiguration::class)`. Test method names are written in Japanese with backticks.
 
 ### Frontend Stack
 - **Framework**: Next.js 15 with App Router (Turbopack)
@@ -120,7 +130,8 @@ gateways/        # Implementations: ImapFolderGateway, ImapMailGateway, SmtpMail
 - **Fonts**: Geist Sans and Geist Mono (Google Fonts)
 
 ### Backend Stack
-- **Framework**: Spring Boot 4.0.1 (Web MVC, Security, Mail)
+- **Framework**: Spring Boot 4.0.1 (Web MVC, Security, Mail, JDBC, Flyway)
+- **Database**: PostgreSQL 18 (Testcontainers in tests)
 - **Language**: Kotlin 2.2, JVM toolchain 17
 - **Mail**: Jakarta Mail (IMAPS on port 993, SMTP)
 - **Auth**: Nimbus JOSE + JWT

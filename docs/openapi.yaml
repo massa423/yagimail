@@ -1,20 +1,42 @@
 openapi: 3.1.0
 info:
   title: Yagimail API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     IMAP/SMTP-based email client backend API.
 
-    ## Authentication
-    1. The client obtains a Google ID token with Google Sign-In.
-    2. `POST /api/auth/login` verifies the ID token and sets an `auth_token`
-       cookie (HttpOnly, SameSite=Strict) containing an HS256-signed JWT.
-    3. All `/api/v1/**` endpoints require that cookie. Requests without a
-       valid, unexpired `auth_token` cookie are rejected.
+    ## Users and mailboxes
+    A user is identified by their Google account and owns one or more
+    mailboxes. Each mailbox stores its own IMAP / SMTP server settings; the
+    passwords are encrypted with AES-256-GCM (`CREDENTIALS_ENCRYPTION_KEY`)
+    and never returned by the API. Mail endpoints are scoped to a mailbox:
+    `/api/v1/mailboxes/{mailboxId}/...`. A mailbox owned by another user
+    is reported as `404`.
 
-    The backend serves a single mailbox configured via environment variables
-    (`MAIL_IMAP_*`). Google Sign-In only gates access to the API; it does not
-    select which mailbox is read.
+    ## Authentication and signup
+    1. The client obtains a Google ID token with Google Sign-In and sends it
+       to `POST /api/auth/login`.
+    2. For a registered user, the response has `status: authenticated` and
+       sets the `auth_token` cookie (an HS256 JWT).
+    3. For an unregistered Google account, the response has
+       `status: signup_required` and sets a short-lived `signup_token`
+       cookie (15 minutes). The client then sends the first mailbox's
+       settings to `POST /api/auth/signup`, which checks the IMAP / SMTP
+       connection, creates the user and mailbox, and sets `auth_token`.
+       If `SIGNUP_ALLOWED_EMAILS` is set, only those Google accounts can
+       sign up (`403` otherwise).
+    4. All `/api/v1/**` endpoints require a valid `auth_token` cookie and
+       return `401` without one. A `signup_token` is not accepted there.
+
+    All cookies are `HttpOnly; SameSite=Strict; Path=/`, plus `Secure` when
+    `COOKIE_SECURE=true`.
+
+    ## Mail server errors
+    - `422 mail_connection_failed`: the mailbox settings do not work (wrong
+      password, unreachable host, TLS failure, missing folder, ...). The user
+      can fix them in the settings. See `MailConnectionError`.
+    - `502 mail_server_error`: an IMAP / SMTP operation failed after
+      connecting.
   license:
     name: MIT
     identifier: MIT
@@ -28,7 +50,11 @@ security:
 
 tags:
   - name: auth
-    description: Sign-in / sign-out
+    description: Sign-in, signup and sign-out
+  - name: users
+    description: The signed-in user
+  - name: mailboxes
+    description: Mailboxes and their mail server settings
   - name: folders
     description: IMAP folders
   - name: mails
@@ -42,9 +68,12 @@ paths:
       summary: Sign in with a Google ID token
       description: |
         Verifies the Google ID token (RS256 signature, `aud` = `GOOGLE_CLIENT_ID`,
-        `iss` = `accounts.google.com`) and issues an internal JWT in the
-        `auth_token` cookie. The cookie lifetime is `JWT_EXPIRATION_SECONDS`
-        (default 86400).
+        `iss` = `accounts.google.com`, `email_verified` = true).
+
+        - Registered user: sets `auth_token` (lifetime `JWT_EXPIRATION_SECONDS`,
+          default 86400) and returns `status: authenticated`.
+        - Unregistered user: sets `signup_token` (15 minutes) and returns
+          `status: signup_required`. Continue with `POST /api/auth/signup`.
       operationId: login
       tags:
         - auth
@@ -57,10 +86,12 @@ paths:
               $ref: "#/components/schemas/LoginRequest"
       responses:
         "200":
-          description: Signed in
+          description: Signed in, or signup is required
           headers:
             Set-Cookie:
-              description: "`auth_token=<JWT>; Path=/; HttpOnly; SameSite=Strict; Max-Age=<JWT_EXPIRATION_SECONDS>`"
+              description: |
+                `auth_token=<JWT>; Max-Age=<JWT_EXPIRATION_SECONDS>` when authenticated,
+                `signup_token=<JWT>; Max-Age=900` when signup is required
               schema:
                 type: string
           content:
@@ -68,12 +99,77 @@ paths:
               schema:
                 $ref: "#/components/schemas/LoginResponse"
         "401":
-          description: The ID token is invalid, expired, or issued for another client
+          description: The ID token is invalid, expired, unverified, or issued for another client
+        "403":
+          description: The Google account is not registered and not in `SIGNUP_ALLOWED_EMAILS`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: signup_not_allowed
+
+  /api/auth/signup:
+    post:
+      summary: Register the user with their first mailbox
+      description: |
+        Requires the `signup_token` cookie set by `POST /api/auth/login`.
+        Checks the IMAP and SMTP connection (login, and that the trash and sent
+        folders exist) before saving anything. On success, sets `auth_token`
+        and clears `signup_token`.
+
+        The connection check can take up to the connect + read timeouts of
+        both servers (10 s + 30 s each).
+      operationId: signup
+      tags:
+        - auth
+      security:
+        - signupCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignupRequest"
+      responses:
+        "201":
+          description: Registered and signed in
+          headers:
+            Set-Cookie:
+              description: "`auth_token=<JWT>` and `signup_token=; Max-Age=0`"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          description: The `signup_token` cookie is missing, invalid, or expired
+        "403":
+          description: The Google account is not in `SIGNUP_ALLOWED_EMAILS`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: signup_not_allowed
+        "409":
+          description: The Google account is already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: user_already_exists
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
 
   /api/auth/logout:
     post:
       summary: Sign out
-      description: Clears the `auth_token` cookie.
+      description: Clears the `auth_token` and `signup_token` cookies.
       operationId: logout
       tags:
         - auth
@@ -83,20 +179,107 @@ paths:
           description: Signed out
           headers:
             Set-Cookie:
-              description: "`auth_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`"
+              description: "`auth_token=; Max-Age=0` and `signup_token=; Max-Age=0`"
               schema:
                 type: string
 
-  /api/v1/folders:
+  /api/v1/me:
+    get:
+      summary: Get the signed-in user
+      operationId: getMe
+      tags:
+        - users
+      responses:
+        "200":
+          description: The signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/mailboxes:
+    get:
+      summary: List the user's mailboxes
+      description: Returns the mailboxes in registration order. Passwords are not included.
+      operationId: getMailboxes
+      tags:
+        - mailboxes
+      responses:
+        "200":
+          description: Mailbox list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MailboxListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/mailboxes/{mailboxId}:
+    get:
+      summary: Get a mailbox
+      operationId: getMailbox
+      tags:
+        - mailboxes
+      parameters:
+        - $ref: "#/components/parameters/mailboxId"
+      responses:
+        "200":
+          description: The mailbox (without passwords)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MailboxResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MailboxNotFound"
+    put:
+      summary: Update a mailbox's settings
+      description: |
+        Replaces the mailbox settings. An omitted or empty `password` keeps the
+        current one. The IMAP and SMTP connection is checked before saving, as
+        in signup; nothing is saved if the check fails.
+      operationId: updateMailbox
+      tags:
+        - mailboxes
+      parameters:
+        - $ref: "#/components/parameters/mailboxId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MailboxRequest"
+      responses:
+        "200":
+          description: Updated mailbox (without passwords)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MailboxResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MailboxNotFound"
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+
+  /api/v1/mailboxes/{mailboxId}/folders:
     get:
       summary: Get folder list
       description: |
-        Returns folders that can hold messages. Well-known system folders
-        (Gmail, Outlook, Yahoo Mail naming) get a localized display name.
-        If the IMAP server cannot be reached, an empty list is returned.
+        Returns folders that can hold messages. The mailbox's trash and sent
+        folders, and well-known system folders (Gmail, Outlook, Yahoo Mail
+        naming), are returned as `system` folders with a localized display name.
       operationId: getFolders
       tags:
         - folders
+      parameters:
+        - $ref: "#/components/parameters/mailboxId"
       responses:
         "200":
           description: Folder list
@@ -121,8 +304,16 @@ paths:
                     type: user
                     messagesTotal: 10
                     messagesUnread: 2
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MailboxNotFound"
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+        "502":
+          $ref: "#/components/responses/MailServerError"
 
-  /api/v1/folders/{folderId}/mails:
+  /api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails:
     get:
       summary: Get mail list in a folder
       description: |
@@ -132,6 +323,7 @@ paths:
       tags:
         - mails
       parameters:
+        - $ref: "#/components/parameters/mailboxId"
         - $ref: "#/components/parameters/folderId"
         - name: limit
           in: query
@@ -169,8 +361,16 @@ paths:
                   senderIcon: J
         "400":
           description: "`limit` is outside 1–300, or `offset` is negative"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MailboxNotFound"
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+        "502":
+          $ref: "#/components/responses/MailServerError"
 
-  /api/v1/folders/{folderId}/mails/{mailId}:
+  /api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/{mailId}:
     get:
       summary: Get mail detail
       description: Opening a mail also marks it as read (sets the IMAP `\Seen` flag).
@@ -178,6 +378,7 @@ paths:
       tags:
         - mails
       parameters:
+        - $ref: "#/components/parameters/mailboxId"
         - $ref: "#/components/parameters/folderId"
         - $ref: "#/components/parameters/mailId"
       responses:
@@ -187,10 +388,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MailDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Mail not found
+          description: Mailbox or mail not found
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+        "502":
+          $ref: "#/components/responses/MailServerError"
 
-  /api/v1/folders/{folderId}/mails/{mailId}/flag:
+  /api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/{mailId}/flag:
     patch:
       summary: Toggle the star of a mail
       description: Toggles the IMAP `\Flagged` flag and returns the new state.
@@ -198,6 +405,7 @@ paths:
       tags:
         - mails
       parameters:
+        - $ref: "#/components/parameters/mailboxId"
         - $ref: "#/components/parameters/folderId"
         - $ref: "#/components/parameters/mailId"
       responses:
@@ -207,10 +415,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FlagResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Mail not found
+          description: Mailbox or mail not found
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+        "502":
+          $ref: "#/components/responses/MailServerError"
 
-  /api/v1/folders/{folderId}/mails/read:
+  /api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/read:
     patch:
       summary: Mark mails as read or unread
       description: Sets or clears the IMAP `\Seen` flag on the given mails in one IMAP session.
@@ -218,6 +432,7 @@ paths:
       tags:
         - mails
       parameters:
+        - $ref: "#/components/parameters/mailboxId"
         - $ref: "#/components/parameters/folderId"
       requestBody:
         required: true
@@ -230,20 +445,27 @@ paths:
           description: Updated
         "400":
           description: "`mailIds` is empty"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: None of the given mails were found
+          description: Mailbox not found, or none of the given mails were found
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+        "502":
+          $ref: "#/components/responses/MailServerError"
 
-  /api/v1/folders/{folderId}/mails/trash:
+  /api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/trash:
     post:
       summary: Move mails to the trash
       description: |
-        Copies the mails to the trash folder (`MAIL_IMAP_TRASH`, default `Trash`),
-        then flags the originals as deleted and expunges them.
+        Copies the mails to the mailbox's trash folder (`trashFolder`), then
+        flags the originals as deleted and expunges them.
         Mail IDs that do not exist are skipped.
       operationId: moveToTrash
       tags:
         - mails
       parameters:
+        - $ref: "#/components/parameters/mailboxId"
         - $ref: "#/components/parameters/folderId"
       requestBody:
         required: true
@@ -254,20 +476,28 @@ paths:
       responses:
         "204":
           description: Moved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
-          description: None of the given mails were found (including an empty `mailIds`)
+          description: Mailbox not found, or none of the given mails were found (including an empty `mailIds`)
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+        "502":
+          $ref: "#/components/responses/MailServerError"
 
-  /api/v1/mails/send:
+  /api/v1/mailboxes/{mailboxId}/mails/send:
     post:
       summary: Send a mail via SMTP
       description: |
-        Sends the mail via SMTP, then appends a copy to the IMAP Sent folder
-        (`MAIL_IMAP_SENT`, default `Sent`) flagged as read.
-        If the append fails the request still succeeds, since the mail has
-        already been sent and a retry would deliver it twice.
+        Sends the mail from the mailbox's address via its SMTP server, then
+        appends a copy to the mailbox's sent folder (`sentFolder`) flagged as
+        read. If the append fails the request still succeeds, since the mail
+        has already been sent and a retry would deliver it twice.
       operationId: sendMail
       tags:
         - send
+      parameters:
+        - $ref: "#/components/parameters/mailboxId"
       requestBody:
         required: true
         content:
@@ -281,6 +511,14 @@ paths:
           description: |
             Invalid request: `to` is empty, `subject` is blank,
             or an address is malformed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MailboxNotFound"
+        "422":
+          $ref: "#/components/responses/MailConnectionFailed"
+        "502":
+          $ref: "#/components/responses/MailServerError"
 
 components:
   securitySchemes:
@@ -288,15 +526,28 @@ components:
       type: apiKey
       in: cookie
       name: auth_token
-      description: HS256-signed JWT issued by `POST /api/auth/login`
+      description: HS256-signed JWT (`typ` = `access`) issued by login or signup
+    signupCookieAuth:
+      type: apiKey
+      in: cookie
+      name: signup_token
+      description: HS256-signed JWT (`typ` = `signup`, 15 minutes) issued by login for an unregistered Google account
 
   parameters:
+    mailboxId:
+      name: mailboxId
+      in: path
+      required: true
+      description: Mailbox ID. Use the `id` field returned by `GET /api/v1/mailboxes`.
+      schema:
+        type: string
+        format: uuid
     folderId:
       name: folderId
       in: path
       required: true
       description: |
-        Folder ID. Use the `id` field returned by `GET /api/v1/folders`.
+        Folder ID. Use the `id` field returned by the folder list.
         The value is the IMAP `fullName` (e.g. `INBOX`, `[Gmail]/Sent Mail`).
         URL-encode special characters (e.g. `/`) on the client side.
       schema:
@@ -311,6 +562,46 @@ components:
         type: string
       example: "42"
 
+  responses:
+    Unauthorized:
+      description: The `auth_token` cookie is missing, invalid, or expired, or the user no longer exists
+    MailboxNotFound:
+      description: The mailbox does not exist or belongs to another user
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: mailbox_not_found
+    InvalidRequest:
+      description: The mailbox settings are invalid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: invalid_request
+            message: imap.port must be between 1 and 65535
+    MailConnectionFailed:
+      description: Could not connect to the mail server with the mailbox's settings
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/MailConnectionError"
+          example:
+            error: mail_connection_failed
+            target: imap
+            reason: folder_not_found
+            detail: Trash
+    MailServerError:
+      description: An IMAP / SMTP operation failed after connecting
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: mail_server_error
+
   schemas:
     LoginRequest:
       type: object
@@ -324,9 +615,18 @@ components:
     LoginResponse:
       type: object
       required:
+        - status
         - email
         - name
       properties:
+        status:
+          type: string
+          enum:
+            - authenticated
+            - signup_required
+          description: |
+            - `authenticated`: signed in, `auth_token` is set
+            - `signup_required`: not registered yet, `signup_token` is set
         email:
           type: string
           format: email
@@ -334,6 +634,208 @@ components:
         name:
           type: string
           example: Taro Yamada
+
+    SignupRequest:
+      type: object
+      required:
+        - mailbox
+      properties:
+        mailbox:
+          $ref: "#/components/schemas/MailboxRequest"
+
+    UserResponse:
+      type: object
+      required:
+        - id
+        - email
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+          description: Google account email
+          example: user@example.com
+        name:
+          type: string
+          example: Taro Yamada
+
+    MailSecurity:
+      type: string
+      enum:
+        - SSL_TLS
+        - STARTTLS
+      description: |
+        - `SSL_TLS`: implicit TLS (IMAP 993, SMTP 465)
+        - `STARTTLS`: upgrade a plain connection with STARTTLS, required (IMAP 143, SMTP 587)
+
+        Server certificates and host names are always verified.
+
+    MailServerRequest:
+      type: object
+      required:
+        - host
+        - port
+        - security
+        - username
+      properties:
+        host:
+          type: string
+          description: |
+            Host name or IP address. Hosts that resolve to loopback, private,
+            link-local or CGNAT addresses are rejected unless
+            `MAIL_ALLOW_PRIVATE_HOSTS=true`.
+          example: imap.gmail.com
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 993
+        security:
+          $ref: "#/components/schemas/MailSecurity"
+        username:
+          type: string
+          example: user@gmail.com
+        password:
+          type: string
+          writeOnly: true
+          description: Required at signup. When updating, omit it or send an empty string to keep the current password.
+
+    MailServerResponse:
+      type: object
+      required:
+        - host
+        - port
+        - security
+        - username
+      properties:
+        host:
+          type: string
+        port:
+          type: integer
+        security:
+          $ref: "#/components/schemas/MailSecurity"
+        username:
+          type: string
+
+    MailboxRequest:
+      type: object
+      required:
+        - emailAddress
+        - imap
+        - smtp
+        - trashFolder
+        - sentFolder
+      properties:
+        displayName:
+          type: string
+          maxLength: 100
+          default: ""
+          description: Sender name used in the `From` header
+          example: Taro Yamada
+        emailAddress:
+          type: string
+          format: email
+          description: Sender address used in the `From` header
+          example: user@gmail.com
+        imap:
+          $ref: "#/components/schemas/MailServerRequest"
+        smtp:
+          $ref: "#/components/schemas/MailServerRequest"
+        trashFolder:
+          type: string
+          description: IMAP folder that mails are moved to when deleted. Must exist.
+          example: "[Gmail]/Trash"
+        sentFolder:
+          type: string
+          description: IMAP folder that sent mails are saved to. Must exist.
+          example: "[Gmail]/Sent Mail"
+
+    MailboxResponse:
+      type: object
+      required:
+        - id
+        - displayName
+        - emailAddress
+        - imap
+        - smtp
+        - trashFolder
+        - sentFolder
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        emailAddress:
+          type: string
+          format: email
+        imap:
+          $ref: "#/components/schemas/MailServerResponse"
+        smtp:
+          $ref: "#/components/schemas/MailServerResponse"
+        trashFolder:
+          type: string
+        sentFolder:
+          type: string
+
+    MailboxListResponse:
+      type: object
+      required:
+        - mailboxes
+      properties:
+        mailboxes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MailboxResponse"
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Machine-readable error code
+          example: mailbox_not_found
+        message:
+          type: string
+          description: Details for `invalid_request`
+
+    MailConnectionError:
+      type: object
+      required:
+        - error
+        - target
+        - reason
+      properties:
+        error:
+          type: string
+          const: mail_connection_failed
+        target:
+          type: string
+          enum:
+            - imap
+            - smtp
+        reason:
+          type: string
+          enum:
+            - auth
+            - connect
+            - tls
+            - host_not_allowed
+            - folder_not_found
+          description: |
+            - `auth`: the user name or password was rejected
+            - `connect`: the host could not be reached (DNS, refused, timeout)
+            - `tls`: the TLS handshake or certificate check failed, or STARTTLS is not supported
+            - `host_not_allowed`: the host resolves to a non-public address
+            - `folder_not_found`: the trash or sent folder does not exist
+        detail:
+          type: string
+          description: The missing folder name for `folder_not_found`
 
     FlagResponse:
       type: object
