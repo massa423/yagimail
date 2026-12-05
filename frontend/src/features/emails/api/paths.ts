@@ -13,6 +13,16 @@ export function mailListPath(
   return `${folderMailsPath(mailboxId, folderId)}?limit=${limit}&offset=${offset}`;
 }
 
+// The first page the backend saved at its last fetch from the mail server,
+// returned without contacting the mail server
+export function mailListSnapshotPath(
+  mailboxId: string,
+  folderId: string,
+  limit: number,
+): string {
+  return `${folderMailsPath(mailboxId, folderId)}?limit=${limit}&cached=true`;
+}
+
 export function mailDetailPath(
   mailboxId: string,
   folderId: string,

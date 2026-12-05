@@ -29,9 +29,14 @@ export function FolderPageClient({
     isFetchingNextPage,
     isFetchNextPageError,
     isPending,
+    isPlaceholderData,
     refetch,
   } = useMailsQuery(mailboxId, folderId);
   const emails = data?.pages.flat() ?? [];
+  // The list saved at the last visit is shown until the mail server answers.
+  // Mail actions wait for the live list: they cancel the request for it, and
+  // their optimistic updates have no list to change yet
+  const canAct = !isPlaceholderData;
 
   const toggleFlagMutation = useToggleFlagMutation();
   const markReadMutation = useMarkReadMutation();
@@ -108,7 +113,7 @@ export function FolderPageClient({
       <button
         className="flex items-center gap-2 px-4 py-2 w-full text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:pointer-events-none disabled:opacity-50"
         onClick={handleSelectAll}
-        disabled={!data}
+        disabled={!data || !canAct}
         aria-label={allSelected ? '全て選択解除' : '全て選択'}
       >
         {allSelected ? (
@@ -147,9 +152,9 @@ export function FolderPageClient({
           emails={emails}
           mailboxId={mailboxId}
           folderId={folderId}
-          onStarClick={handleStarClick}
+          onStarClick={canAct ? handleStarClick : undefined}
           selectedIds={selectedIds}
-          onSelect={handleSelect}
+          onSelect={canAct ? handleSelect : undefined}
           onLoadMore={loadMore}
           // Stop infinite scroll from re-requesting a failed page on its own;
           // the user retries it with the button instead

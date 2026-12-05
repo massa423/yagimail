@@ -21,6 +21,11 @@ export const queryKeys = {
       'infinite',
       { limit },
     ] as const,
+  // Not under folders(mailboxId) either, for the same reason as folderSnapshot
+  mailListSnapshots: (mailboxId: string) =>
+    ['mailbox', mailboxId, 'mail-list-snapshot'] as const,
+  mailListSnapshot: (mailboxId: string, folderId: string, limit: number) =>
+    ['mailbox', mailboxId, 'mail-list-snapshot', folderId, { limit }] as const,
   mailDetail: (mailboxId: string, folderId: string, mailId: string) =>
     ['mailbox', mailboxId, 'folders', folderId, 'mails', mailId] as const,
 };

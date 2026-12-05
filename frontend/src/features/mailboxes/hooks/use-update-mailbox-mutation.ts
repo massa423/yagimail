@@ -16,9 +16,11 @@ export function useUpdateMailboxMutation() {
       if (!result.ok) return;
       qc.setQueryData(queryKeys.mailbox(mailboxId), result.mailbox);
       // The trash / sent folders may have changed, which affects the folder list.
-      // The backend has dropped its saved list, which came from the old settings
+      // The backend has dropped its saved folder and mail lists, which came
+      // from the old settings
       qc.invalidateQueries({ queryKey: queryKeys.folders(mailboxId) });
       qc.removeQueries({ queryKey: queryKeys.folderSnapshot(mailboxId) });
+      qc.removeQueries({ queryKey: queryKeys.mailListSnapshots(mailboxId) });
       qc.invalidateQueries({ queryKey: queryKeys.mailboxes() });
     },
   });
