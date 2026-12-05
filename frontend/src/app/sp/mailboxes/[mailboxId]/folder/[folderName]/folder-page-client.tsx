@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import { CheckSquare, Square, MinusSquare } from 'lucide-react';
 import { toast } from 'sonner';
-import { Header, BottomNavigation } from '@/components';
+import { Header, BottomNavigation, LoadError } from '@/components';
 import { MailList, MailListSkeleton } from '@/features/emails';
 import MailActionBar from '@/features/emails/components/mail-action-bar';
 import { useMailsQuery } from '@/features/emails/hooks/use-mails-query';
 import { useToggleFlagMutation } from '@/features/emails/hooks/use-toggle-flag-mutation';
 import { useMarkReadMutation } from '@/features/emails/hooks/use-mark-read-mutation';
 import { useMoveToTrashMutation } from '@/features/emails/hooks/use-move-to-trash-mutation';
-import { mailboxRoute } from '@/utils/navigation';
+import { mailboxRoute, settingsRoute } from '@/utils/navigation';
 
 type FolderPageClientProps = {
   mailboxId: string;
@@ -22,8 +22,15 @@ export function FolderPageClient({
   folderId,
 }: FolderPageClientProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isPending } =
-    useMailsQuery(mailboxId, folderId);
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isPending,
+    refetch,
+  } = useMailsQuery(mailboxId, folderId);
   const emails = data?.pages.flat() ?? [];
 
   const toggleFlagMutation = useToggleFlagMutation();
@@ -101,7 +108,7 @@ export function FolderPageClient({
       <button
         className="flex items-center gap-2 px-4 py-2 w-full text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:pointer-events-none disabled:opacity-50"
         onClick={handleSelectAll}
-        disabled={isPending}
+        disabled={!data}
         aria-label={allSelected ? '全て選択解除' : '全て選択'}
       >
         {allSelected ? (
@@ -127,6 +134,14 @@ export function FolderPageClient({
 
       {isPending ? (
         <MailListSkeleton />
+      ) : !data ? (
+        // A failed background refetch keeps the cached mails, so the error
+        // replaces the list only when nothing has been loaded
+        <LoadError
+          message="Could not load the emails from the mail server."
+          onRetry={() => refetch()}
+          settingsHref={settingsRoute(mailboxId)}
+        />
       ) : (
         <MailList
           emails={emails}
@@ -136,8 +151,11 @@ export function FolderPageClient({
           selectedIds={selectedIds}
           onSelect={handleSelect}
           onLoadMore={loadMore}
-          hasMore={hasNextPage}
+          // Stop infinite scroll from re-requesting a failed page on its own;
+          // the user retries it with the button instead
+          hasMore={hasNextPage && !isFetchNextPageError}
           isLoadingMore={isFetchingNextPage}
+          loadMoreFailed={isFetchNextPageError && !isFetchingNextPage}
         />
       )}
 

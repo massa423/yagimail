@@ -7,7 +7,7 @@ const ROW_COUNT = 8;
 export default function MailListSkeleton() {
   return (
     <div className="p-3" role="status" aria-busy="true">
-      <span className="sr-only">Loading mails…</span>
+      <span className="sr-only">Loading emails…</span>
       <Card className="gap-0 py-0">
         {Array.from({ length: ROW_COUNT }).map((_, i) => (
           <div key={i}>

@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 export default function MailDetailSkeleton() {
   return (
     <div role="status" aria-busy="true">
-      <span className="sr-only">Loading mail…</span>
+      <span className="sr-only">Loading email…</span>
 
       <div className="p-4 space-y-4">
         {/* Sender info */}

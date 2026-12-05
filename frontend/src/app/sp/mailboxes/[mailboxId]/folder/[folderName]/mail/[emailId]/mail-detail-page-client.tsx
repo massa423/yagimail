@@ -1,6 +1,7 @@
 'use client';
 
-import { Header, BottomNavigation } from '@/components';
+import { type ReactNode } from 'react';
+import { Header, BottomNavigation, LoadError } from '@/components';
 import {
   MailDetail as MailDetailComponent,
   MailDetailSkeleton,
@@ -8,7 +9,7 @@ import {
 import { useMailDetailQuery } from '@/features/emails/hooks/use-mail-detail-query';
 import { useMarkReadOnOpen } from '@/features/emails/hooks/use-mark-read-on-open';
 import { useToggleFlagMutation } from '@/features/emails/hooks/use-toggle-flag-mutation';
-import { folderRoute } from '@/utils/navigation';
+import { folderRoute, settingsRoute } from '@/utils/navigation';
 
 type MailDetailPageClientProps = {
   mailboxId: string;
@@ -21,34 +22,49 @@ export function MailDetailPageClient({
   folderId,
   emailId,
 }: MailDetailPageClientProps) {
-  const { data: email, isPending } = useMailDetailQuery(
-    mailboxId,
-    folderId,
-    emailId,
-  );
+  const {
+    data: email,
+    isPending,
+    refetch,
+  } = useMailDetailQuery(mailboxId, folderId, emailId);
   const toggleFlagMutation = useToggleFlagMutation();
   useMarkReadOnOpen(mailboxId, folderId, emailId, email);
 
+  // Page for when there is no mail to show yet, keeping the way back
+  const pageWithoutMail = (content: ReactNode) => (
+    <div className="min-h-screen bg-background">
+      <Header
+        title=""
+        showBackButton={true}
+        backPath={folderRoute(mailboxId, folderId)}
+      />
+      {content}
+      <BottomNavigation />
+      <div className="h-16"></div>
+    </div>
+  );
+
   if (isPending) {
-    return (
-      <div className="min-h-screen bg-background">
-        <Header
-          title=""
-          showBackButton={true}
-          backPath={folderRoute(mailboxId, folderId)}
-        />
-        <MailDetailSkeleton />
-        <BottomNavigation />
-        <div className="h-16"></div>
-      </div>
+    return pageWithoutMail(<MailDetailSkeleton />);
+  }
+
+  // undefined: the request failed (a failed background refetch keeps the
+  // cached mail instead). null: the server returned 404.
+  if (email === undefined) {
+    return pageWithoutMail(
+      <LoadError
+        message="Could not load the email from the mail server."
+        onRetry={() => refetch()}
+        settingsHref={settingsRoute(mailboxId)}
+      />,
     );
   }
 
-  if (!email) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+  if (email === null) {
+    return pageWithoutMail(
+      <div className="flex items-center justify-center h-64">
         <p className="text-muted-foreground">メールが見つかりません</p>
-      </div>
+      </div>,
     );
   }
 

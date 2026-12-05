@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, RotateCw } from 'lucide-react';
 import MailItem from '@/features/emails/components/mail-item';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { type MailItem as MailItemType } from '@/types/mail';
 import { mailRoute } from '@/utils/navigation';
@@ -17,6 +18,8 @@ type MailListProps = {
   onLoadMore?: () => void;
   hasMore?: boolean;
   isLoadingMore?: boolean;
+  /** The last onLoadMore failed; shows a button that calls it again */
+  loadMoreFailed?: boolean;
 };
 
 export default function MailList({
@@ -29,6 +32,7 @@ export default function MailList({
   onLoadMore,
   hasMore,
   isLoadingMore,
+  loadMoreFailed,
 }: MailListProps) {
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -77,6 +81,19 @@ export default function MailList({
       {isLoadingMore && (
         <div className="flex justify-center py-4">
           <Loader2 className="animate-spin text-muted-foreground" size={24} />
+        </div>
+      )}
+
+      {loadMoreFailed && (
+        <div
+          role="alert"
+          className="flex flex-col items-center gap-3 py-4 text-sm text-muted-foreground"
+        >
+          <p>Could not load more emails.</p>
+          <Button variant="outline" onClick={onLoadMore}>
+            <RotateCw />
+            Try again
+          </Button>
         </div>
       )}
 
