@@ -10,7 +10,7 @@ import {
 /**
  * メールを送信する。
  *
- * バックエンド契約 (未実装。実装時はこの形を想定):
+ * バックエンド契約 (詳細は docs/openapi.yaml を参照):
  *   POST /api/v1/mails/send
  *   Request body: {
  *     to: string[];      // 宛先 (1件以上)
@@ -19,7 +19,7 @@ import {
  *     subject: string;   // 件名
  *     body: string;      // 本文 (プレーンテキスト)
  *   }
- *   Response: 2xx で成功。エラー時は非 2xx。
+ *   Response: 204 で成功。宛先が空・件名が空・アドレス不正の場合は 400。
  */
 export async function sendMail(input: SendMailPayload): Promise<void> {
   // Server Action は公開エンドポイントのため、サーバー側でも再検証する
