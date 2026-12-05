@@ -5,6 +5,10 @@ export const queryKeys = {
   mailboxes: () => ['mailboxes'] as const,
   mailbox: (mailboxId: string) => ['mailbox', mailboxId] as const,
   folders: (mailboxId: string) => ['mailbox', mailboxId, 'folders'] as const,
+  // Not under folders(mailboxId): mail mutations cancel and refetch that key,
+  // and the saved list has nothing new to give them
+  folderSnapshot: (mailboxId: string) =>
+    ['mailbox', mailboxId, 'folder-snapshot'] as const,
   mailsInFolder: (mailboxId: string, folderId: string) =>
     ['mailbox', mailboxId, 'folders', folderId, 'mails'] as const,
   mailsInFolderInfinite: (mailboxId: string, folderId: string, limit: number) =>
