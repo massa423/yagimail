@@ -4,6 +4,7 @@ import com.example.yagimail.TEST_MAILBOX_ID
 import com.example.yagimail.TEST_USER_ID
 import com.example.yagimail.domain.gateway.FolderListSnapshotRepository
 import com.example.yagimail.domain.gateway.MailConnectionVerifier
+import com.example.yagimail.domain.gateway.MailListSnapshotRepository
 import com.example.yagimail.domain.gateway.MailboxRepository
 import com.example.yagimail.domain.model.MailConnectionException
 import com.example.yagimail.domain.model.MailConnectionFailure
@@ -30,6 +31,7 @@ import kotlin.test.assertFailsWith
 class UpdateMailboxUseCaseTest {
     private val mailboxRepository = mock(MailboxRepository::class.java)
     private val snapshotRepository = mock(FolderListSnapshotRepository::class.java)
+    private val mailListSnapshotRepository = mock(MailListSnapshotRepository::class.java)
     private val verifier = mock(MailConnectionVerifier::class.java)
     private val transactionManager =
         mock(PlatformTransactionManager::class.java).also {
@@ -40,6 +42,7 @@ class UpdateMailboxUseCaseTest {
             MailboxResolver(mailboxRepository),
             mailboxRepository,
             snapshotRepository,
+            mailListSnapshotRepository,
             verifier,
             TransactionTemplate(transactionManager),
         )
@@ -71,10 +74,11 @@ class UpdateMailboxUseCaseTest {
     }
 
     @Test
-    fun `保存したフォルダ一覧は前の設定のものなので削除する`() {
+    fun `保存したフォルダ一覧とメール一覧は前の設定のものなので削除する`() {
         useCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, input)
 
         verify(snapshotRepository).delete(TEST_MAILBOX_ID)
+        verify(mailListSnapshotRepository).deleteAll(TEST_MAILBOX_ID)
     }
 
     @Test
@@ -86,7 +90,7 @@ class UpdateMailboxUseCaseTest {
         assertFailsWith<MailConnectionException> { useCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, input) }
 
         verify(mailboxRepository, never()).update(any(Mailbox::class.java) ?: current)
-        verifyNoInteractions(snapshotRepository)
+        verifyNoInteractions(snapshotRepository, mailListSnapshotRepository)
     }
 
     @Test

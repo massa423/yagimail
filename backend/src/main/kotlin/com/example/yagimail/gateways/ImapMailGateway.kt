@@ -70,6 +70,8 @@ class ImapMailGateway(
                     FetchProfile().apply {
                         add(FetchProfile.Item.ENVELOPE) // 送信者、件名、日付
                         add(FetchProfile.Item.FLAGS) // 既読、スターなどのフラグ
+                        // UID もまとめて取る。取っておかないと getUID がメールごとに 1 往復する
+                        add(UIDFolder.FetchProfileItem.UID)
                     }
                 folder.fetch(messages, fetchProfile)
             }

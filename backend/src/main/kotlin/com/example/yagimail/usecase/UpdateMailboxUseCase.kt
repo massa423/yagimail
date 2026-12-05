@@ -2,6 +2,7 @@ package com.example.yagimail.usecase
 
 import com.example.yagimail.domain.gateway.FolderListSnapshotRepository
 import com.example.yagimail.domain.gateway.MailConnectionVerifier
+import com.example.yagimail.domain.gateway.MailListSnapshotRepository
 import com.example.yagimail.domain.gateway.MailboxRepository
 import com.example.yagimail.domain.model.Mailbox
 import org.springframework.stereotype.Service
@@ -14,6 +15,7 @@ class UpdateMailboxUseCase(
     private val mailboxResolver: MailboxResolver,
     private val mailboxRepository: MailboxRepository,
     private val folderListSnapshotRepository: FolderListSnapshotRepository,
+    private val mailListSnapshotRepository: MailListSnapshotRepository,
     private val mailConnectionVerifier: MailConnectionVerifier,
     private val transactionTemplate: TransactionTemplate,
 ) {
@@ -27,8 +29,9 @@ class UpdateMailboxUseCase(
         mailConnectionVerifier.verify(updated)
         transactionTemplate.executeWithoutResult {
             mailboxRepository.update(updated)
-            // 保存したフォルダー一覧は前の設定のもの (サーバーやアカウント、ゴミ箱・送信済みフォルダーが違うかもしれない)
+            // 保存したフォルダー一覧・メール一覧は前の設定のもの (サーバーやアカウント、ゴミ箱・送信済みフォルダーが違うかもしれない)
             folderListSnapshotRepository.delete(updated.id)
+            mailListSnapshotRepository.deleteAll(updated.id)
         }
         return updated
     }
