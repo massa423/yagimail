@@ -335,6 +335,14 @@ paths:
       description: |
         Returns mails ordered newest first. `offset` counts from the newest
         mail, so `offset=0&limit=100` returns the latest 100 mails.
+
+        By default the mails are fetched from the IMAP server, and the first
+        page (`offset=0`) is saved for the folder. With `cached=true` the first
+        `limit` mails of the saved page are returned instead, without
+        contacting the IMAP server: it answers in milliseconds, but it lacks
+        mails that arrived since, and read / star state is as of that fetch.
+        Only the first page is saved, so `cached=true` requires `offset=0`.
+        Saved pages are dropped when the mailbox's settings change.
       operationId: getMails
       tags:
         - mails
@@ -358,6 +366,13 @@ paths:
             type: integer
             default: 0
             minimum: 0
+        - name: cached
+          in: query
+          required: false
+          description: Return the first page saved at the last fetch from the IMAP server instead of fetching it
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Mail list
@@ -375,8 +390,10 @@ paths:
                   isStarred: false
                   isRead: true
                   senderIcon: J
+        "204":
+          description: With `cached=true`, the folder's mails have not been fetched from the IMAP server yet (no body)
         "400":
-          description: "`limit` is outside 1–300, or `offset` is negative"
+          description: "`limit` is outside 1–300, `offset` is negative, or `offset` is not 0 with `cached=true`"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":

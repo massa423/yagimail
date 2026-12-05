@@ -4,9 +4,12 @@ import com.example.yagimail.TEST_MAILBOX_ID
 import com.example.yagimail.TEST_USER_ID
 import com.example.yagimail.asTestUser
 import com.example.yagimail.domain.model.MailItem
+import com.example.yagimail.domain.model.MailListSnapshot
+import com.example.yagimail.usecase.GetMailListSnapshotUseCase
 import com.example.yagimail.usecase.GetMailListUseCase
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -15,6 +18,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.net.URI
+import java.time.Instant
 
 @WebMvcTest(MailListController::class)
 class MailListControllerTest {
@@ -23,6 +27,20 @@ class MailListControllerTest {
 
     @MockitoBean
     private lateinit var getMailListUseCase: GetMailListUseCase
+
+    @MockitoBean
+    private lateinit var getMailListSnapshotUseCase: GetMailListSnapshotUseCase
+
+    private fun mail(id: String) =
+        MailItem(
+            id = id,
+            displayName = "Alice",
+            subject = "Hello",
+            receivedDate = "2024/01/01 10:00",
+            isStarred = false,
+            isRead = true,
+            senderIcon = "user",
+        )
 
     @Test
     fun `GET api v1 mailboxes mailboxId folders folderId mails は指定フォルダのメール一覧を返す`() {
@@ -133,5 +151,37 @@ class MailListControllerTest {
             .andExpect(jsonPath("$").isArray())
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].id").value("10"))
+    }
+
+    @Test
+    fun `cached=trueはIMAPに接続せず保存したメール一覧の最初のlimit件を返す`() {
+        given(getMailListSnapshotUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX"))
+            .willReturn(MailListSnapshot(listOf(mail("3"), mail("2"), mail("1")), Instant.parse("2026-12-05T01:00:00Z")))
+
+        mockMvc
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?cached=true&limit=2").asTestUser())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].id").value("3"))
+            .andExpect(jsonPath("$[1].id").value("2"))
+        verifyNoInteractions(getMailListUseCase)
+    }
+
+    @Test
+    fun `cached=trueでまだ保存したメール一覧がなければ204を返す`() {
+        given(getMailListSnapshotUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX")).willReturn(null)
+
+        mockMvc
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?cached=true").asTestUser())
+            .andExpect(status().isNoContent())
+        verifyNoInteractions(getMailListUseCase)
+    }
+
+    @Test
+    fun `cached=trueは先頭ページしか保存していないのでoffsetが0でなければ400を返す`() {
+        mockMvc
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails?cached=true&offset=100").asTestUser())
+            .andExpect(status().isBadRequest())
+        verifyNoInteractions(getMailListUseCase, getMailListSnapshotUseCase)
     }
 }
