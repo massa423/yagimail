@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { CheckSquare, Square, MinusSquare } from 'lucide-react';
 import { toast } from 'sonner';
 import { Header, BottomNavigation } from '@/components';
-import { MailList } from '@/features/emails';
+import { MailList, MailListSkeleton } from '@/features/emails';
 import MailActionBar from '@/features/emails/components/mail-action-bar';
 import { useMailsQuery } from '@/features/emails/hooks/use-mails-query';
 import { useToggleFlagMutation } from '@/features/emails/hooks/use-toggle-flag-mutation';
@@ -92,10 +92,6 @@ export function FolderPageClient({
     toast('通報しました');
   };
 
-  if (isPending) {
-    return null;
-  }
-
   const selectedCount = selectedIds.size;
   const allSelected = selectedCount > 0 && selectedCount === emails.length;
   const someSelected = selectedCount > 0 && selectedCount < emails.length;
@@ -103,8 +99,9 @@ export function FolderPageClient({
   const selectAllBar = (
     <div className="border-t">
       <button
-        className="flex items-center gap-2 px-4 py-2 w-full text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+        className="flex items-center gap-2 px-4 py-2 w-full text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors disabled:pointer-events-none disabled:opacity-50"
         onClick={handleSelectAll}
+        disabled={isPending}
         aria-label={allSelected ? '全て選択解除' : '全て選択'}
       >
         {allSelected ? (
@@ -128,17 +125,21 @@ export function FolderPageClient({
         bottomContent={selectAllBar}
       />
 
-      <MailList
-        emails={emails}
-        mailboxId={mailboxId}
-        folderId={folderId}
-        onStarClick={handleStarClick}
-        selectedIds={selectedIds}
-        onSelect={handleSelect}
-        onLoadMore={loadMore}
-        hasMore={hasNextPage}
-        isLoadingMore={isFetchingNextPage}
-      />
+      {isPending ? (
+        <MailListSkeleton />
+      ) : (
+        <MailList
+          emails={emails}
+          mailboxId={mailboxId}
+          folderId={folderId}
+          onStarClick={handleStarClick}
+          selectedIds={selectedIds}
+          onSelect={handleSelect}
+          onLoadMore={loadMore}
+          hasMore={hasNextPage}
+          isLoadingMore={isFetchingNextPage}
+        />
+      )}
 
       {selectedIds.size === 0 && <BottomNavigation />}
 

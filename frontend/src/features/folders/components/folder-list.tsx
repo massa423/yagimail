@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import FolderItem from '@/features/folders/components/folder-item';
+import FolderListSkeleton from '@/features/folders/components/folder-list-skeleton';
 import { Card } from '@/components/ui/card';
 import { useFoldersQuery } from '@/features/folders/hooks/use-folders-query';
 import { folderRoute, settingsRoute } from '@/utils/navigation';
@@ -29,7 +30,7 @@ export default function FolderList({ mailboxId }: FolderListProps) {
   }
 
   if (!folders) {
-    return null;
+    return <FolderListSkeleton />;
   }
 
   return (
