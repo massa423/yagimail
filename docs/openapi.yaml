@@ -2,16 +2,98 @@ openapi: 3.1.0
 info:
   title: Yagimail API
   version: 1.0.0
-  description: IMAP-based email client backend API
+  description: |
+    IMAP/SMTP-based email client backend API.
+
+    ## Authentication
+    1. The client obtains a Google ID token with Google Sign-In.
+    2. `POST /api/auth/login` verifies the ID token and sets an `auth_token`
+       cookie (HttpOnly, SameSite=Strict) containing an HS256-signed JWT.
+    3. All `/api/v1/**` endpoints require that cookie. Requests without a
+       valid, unexpired `auth_token` cookie are rejected.
+
+    The backend serves a single mailbox configured via environment variables
+    (`MAIL_IMAP_*`). Google Sign-In only gates access to the API; it does not
+    select which mailbox is read.
+  license:
+    name: MIT
+    identifier: MIT
 
 servers:
   - url: http://localhost:8080
     description: Local development server
 
+security:
+  - cookieAuth: []
+
+tags:
+  - name: auth
+    description: Sign-in / sign-out
+  - name: folders
+    description: IMAP folders
+  - name: mails
+    description: Reading and updating mails
+  - name: send
+    description: Sending mails via SMTP
+
 paths:
+  /api/auth/login:
+    post:
+      summary: Sign in with a Google ID token
+      description: |
+        Verifies the Google ID token (RS256 signature, `aud` = `GOOGLE_CLIENT_ID`,
+        `iss` = `accounts.google.com`) and issues an internal JWT in the
+        `auth_token` cookie. The cookie lifetime is `JWT_EXPIRATION_SECONDS`
+        (default 86400).
+      operationId: login
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: "`auth_token=<JWT>; Path=/; HttpOnly; SameSite=Strict; Max-Age=<JWT_EXPIRATION_SECONDS>`"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          description: The ID token is invalid, expired, or issued for another client
+
+  /api/auth/logout:
+    post:
+      summary: Sign out
+      description: Clears the `auth_token` cookie.
+      operationId: logout
+      tags:
+        - auth
+      security: []
+      responses:
+        "204":
+          description: Signed out
+          headers:
+            Set-Cookie:
+              description: "`auth_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`"
+              schema:
+                type: string
+
   /api/v1/folders:
     get:
       summary: Get folder list
+      description: |
+        Returns folders that can hold messages. Well-known system folders
+        (Gmail, Outlook, Yahoo Mail naming) get a localized display name.
+        If the IMAP server cannot be reached, an empty list is returned.
       operationId: getFolders
       tags:
         - folders
@@ -43,6 +125,9 @@ paths:
   /api/v1/folders/{folderId}/mails:
     get:
       summary: Get mail list in a folder
+      description: |
+        Returns mails ordered newest first. `offset` counts from the newest
+        mail, so `offset=0&limit=100` returns the latest 100 mails.
       operationId: getMails
       tags:
         - mails
@@ -51,7 +136,7 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Number of mails to retrieve (default: 100, max: 300)
+          description: Number of mails to retrieve
           schema:
             type: integer
             default: 100
@@ -60,16 +145,14 @@ paths:
         - name: offset
           in: query
           required: false
-          description: Number of mails to skip from the latest (default: 0)
+          description: Number of mails to skip from the newest
           schema:
             type: integer
             default: 0
             minimum: 0
       responses:
         "200":
-          description: Mail list (latest N items, default 100, max 300)
-        "400":
-          description: Invalid limit parameter (must be 1–300)
+          description: Mail list
           content:
             application/json:
               schema:
@@ -77,28 +160,26 @@ paths:
                 items:
                   $ref: "#/components/schemas/MailItem"
               example:
-                - id: "1"
+                - id: "42"
                   displayName: John Doe
                   subject: Hello
-                  receivedDate: "2026-03-14T10:00:00Z"
+                  receivedDate: "2026/03/14 10:00"
                   isStarred: false
                   isRead: true
                   senderIcon: J
+        "400":
+          description: "`limit` is outside 1–300, or `offset` is negative"
 
   /api/v1/folders/{folderId}/mails/{mailId}:
     get:
       summary: Get mail detail
+      description: Opening a mail also marks it as read (sets the IMAP `\Seen` flag).
       operationId: getMailDetail
       tags:
         - mails
       parameters:
         - $ref: "#/components/parameters/folderId"
-        - name: mailId
-          in: path
-          required: true
-          description: Mail message ID
-          schema:
-            type: string
+        - $ref: "#/components/parameters/mailId"
       responses:
         "200":
           description: Mail detail
@@ -109,17 +190,84 @@ paths:
         "404":
           description: Mail not found
 
+  /api/v1/folders/{folderId}/mails/{mailId}/flag:
+    patch:
+      summary: Toggle the star of a mail
+      description: Toggles the IMAP `\Flagged` flag and returns the new state.
+      operationId: toggleFlag
+      tags:
+        - mails
+      parameters:
+        - $ref: "#/components/parameters/folderId"
+        - $ref: "#/components/parameters/mailId"
+      responses:
+        "200":
+          description: New star state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlagResponse"
+        "404":
+          description: Mail not found
+
+  /api/v1/folders/{folderId}/mails/read:
+    patch:
+      summary: Mark mails as read or unread
+      description: Sets or clears the IMAP `\Seen` flag on the given mails in one IMAP session.
+      operationId: markRead
+      tags:
+        - mails
+      parameters:
+        - $ref: "#/components/parameters/folderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkReadRequest"
+      responses:
+        "204":
+          description: Updated
+        "400":
+          description: "`mailIds` is empty"
+        "404":
+          description: None of the given mails were found
+
+  /api/v1/folders/{folderId}/mails/trash:
+    post:
+      summary: Move mails to the trash
+      description: |
+        Copies the mails to the trash folder (`MAIL_IMAP_TRASH`, default `Trash`),
+        then flags the originals as deleted and expunges them.
+        Mail IDs that do not exist are skipped.
+      operationId: moveToTrash
+      tags:
+        - mails
+      parameters:
+        - $ref: "#/components/parameters/folderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveToTrashRequest"
+      responses:
+        "204":
+          description: Moved
+        "404":
+          description: None of the given mails were found (including an empty `mailIds`)
+
   /api/v1/mails/send:
     post:
       summary: Send a mail via SMTP
       description: |
         Sends the mail via SMTP, then appends a copy to the IMAP Sent folder
-        (`mail.imap.sent`, default `Sent`) flagged as read.
+        (`MAIL_IMAP_SENT`, default `Sent`) flagged as read.
         If the append fails the request still succeeds, since the mail has
         already been sent and a retry would deliver it twice.
       operationId: sendMail
       tags:
-        - mails
+        - send
       requestBody:
         required: true
         content:
@@ -135,6 +283,13 @@ paths:
             or an address is malformed.
 
 components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: auth_token
+      description: HS256-signed JWT issued by `POST /api/auth/login`
+
   parameters:
     folderId:
       name: folderId
@@ -147,8 +302,81 @@ components:
       schema:
         type: string
       example: INBOX
+    mailId:
+      name: mailId
+      in: path
+      required: true
+      description: Mail ID (IMAP UID within the folder)
+      schema:
+        type: string
+      example: "42"
 
   schemas:
+    LoginRequest:
+      type: object
+      required:
+        - idToken
+      properties:
+        idToken:
+          type: string
+          description: Google ID token (JWT) obtained via Google Sign-In
+
+    LoginResponse:
+      type: object
+      required:
+        - email
+        - name
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        name:
+          type: string
+          example: Taro Yamada
+
+    FlagResponse:
+      type: object
+      required:
+        - isStarred
+      properties:
+        isStarred:
+          type: boolean
+          description: Star state after toggling
+
+    MarkReadRequest:
+      type: object
+      required:
+        - mailIds
+        - isRead
+      properties:
+        mailIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          description: Mail IDs (IMAP UIDs)
+          example:
+            - "42"
+            - "43"
+        isRead:
+          type: boolean
+          description: "`true` to mark as read, `false` to mark as unread"
+
+    MoveToTrashRequest:
+      type: object
+      required:
+        - mailIds
+      properties:
+        mailIds:
+          type: array
+          items:
+            type: string
+          description: Mail IDs (IMAP UIDs)
+          example:
+            - "42"
+            - "43"
+
     SendMailRequest:
       type: object
       required:
@@ -206,7 +434,7 @@ components:
           example: INBOX
         name:
           type: string
-          description: Display name
+          description: Display name (localized for system folders)
           example: 受信トレイ
         type:
           $ref: "#/components/schemas/FolderType"
@@ -244,7 +472,7 @@ components:
       properties:
         id:
           type: string
-          description: Mail message ID
+          description: Mail ID (IMAP UID within the folder)
           example: "42"
         displayName:
           type: string
@@ -255,9 +483,7 @@ components:
           description: Mail subject
           example: Hello
         receivedDate:
-          type: string
-          description: Received date (ISO 8601)
-          example: "2026-03-14T10:00:00Z"
+          $ref: "#/components/schemas/ReceivedDate"
         isStarred:
           type: boolean
           description: Whether the mail is starred
@@ -285,7 +511,7 @@ components:
       properties:
         id:
           type: string
-          description: Mail message ID
+          description: Mail ID (IMAP UID within the folder)
           example: "42"
         subject:
           type: string
@@ -309,9 +535,7 @@ components:
           description: CC addresses
           example: []
         receivedDate:
-          type: string
-          description: Received date (ISO 8601)
-          example: "2026-03-14T10:00:00Z"
+          $ref: "#/components/schemas/ReceivedDate"
         isStarred:
           type: boolean
           description: Whether the mail is starred
@@ -321,12 +545,21 @@ components:
           description: Whether the mail has been read
           example: true
         bodyText:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
           description: Plain text body
           example: "Hello, this is the mail body."
         bodyHtml:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
           description: HTML body
           example: "<p>Hello, this is the mail body.</p>"
+
+    ReceivedDate:
+      type: string
+      description: |
+        Received date formatted as `yyyy/MM/dd HH:mm` in the backend server's
+        default time zone. Empty string if the date is unknown.
+      example: "2026/03/14 10:00"
