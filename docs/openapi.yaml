@@ -275,11 +275,24 @@ paths:
         Returns folders that can hold messages. The mailbox's trash and sent
         folders, and well-known system folders (Gmail, Outlook, Yahoo Mail
         naming), are returned as `system` folders with a localized display name.
+
+        By default the list is fetched from the IMAP server and saved for the
+        mailbox. With `cached=true` the saved list is returned instead, without
+        contacting the IMAP server: it answers in milliseconds, but its counts
+        are as of `syncedAt`. The saved list is dropped when the mailbox's
+        settings change.
       operationId: getFolders
       tags:
         - folders
       parameters:
         - $ref: "#/components/parameters/mailboxId"
+        - name: cached
+          in: query
+          required: false
+          description: Return the list saved at the last fetch from the IMAP server instead of fetching it
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Folder list
@@ -304,6 +317,9 @@ paths:
                     type: user
                     messagesTotal: 10
                     messagesUnread: 2
+                syncedAt: "2026-12-05T09:15:57.699968Z"
+        "204":
+          description: With `cached=true`, the folders have not been fetched from the IMAP server yet (no body)
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -953,6 +969,7 @@ components:
       type: object
       required:
         - folders
+        - syncedAt
       properties:
         folders:
           type: array
@@ -960,6 +977,11 @@ components:
             $ref: "#/components/schemas/FolderResponse"
           description: |
             Sorted in this order: INBOX → Sent → Drafts → Trash → Spam → Archive → user folders
+        syncedAt:
+          type: string
+          format: date-time
+          description: When the list was fetched from the IMAP server
+          example: "2026-12-05T09:15:57.699968Z"
 
     MailItem:
       type: object

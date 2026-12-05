@@ -1,9 +1,11 @@
 package com.example.yagimail.usecase
 
+import com.example.yagimail.domain.gateway.FolderListSnapshotRepository
 import com.example.yagimail.domain.gateway.MailConnectionVerifier
 import com.example.yagimail.domain.gateway.MailboxRepository
 import com.example.yagimail.domain.model.Mailbox
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
 /** メールボックスの設定を変更する。接続を確認できた場合だけ保存する。 */
@@ -11,7 +13,9 @@ import java.util.UUID
 class UpdateMailboxUseCase(
     private val mailboxResolver: MailboxResolver,
     private val mailboxRepository: MailboxRepository,
+    private val folderListSnapshotRepository: FolderListSnapshotRepository,
     private val mailConnectionVerifier: MailConnectionVerifier,
+    private val transactionTemplate: TransactionTemplate,
 ) {
     fun execute(
         userId: UUID,
@@ -21,7 +25,11 @@ class UpdateMailboxUseCase(
         val current = mailboxResolver.resolve(userId, mailboxId)
         val updated = input.toMailbox(id = current.id, userId = userId, current = current)
         mailConnectionVerifier.verify(updated)
-        mailboxRepository.update(updated)
+        transactionTemplate.executeWithoutResult {
+            mailboxRepository.update(updated)
+            // 保存したフォルダー一覧は前の設定のもの (サーバーやアカウント、ゴミ箱・送信済みフォルダーが違うかもしれない)
+            folderListSnapshotRepository.delete(updated.id)
+        }
         return updated
     }
 }
