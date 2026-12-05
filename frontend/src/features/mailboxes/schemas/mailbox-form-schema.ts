@@ -97,26 +97,23 @@ export function mailboxFormSchema({
 
 export type MailboxFormValues = z.input<ReturnType<typeof mailboxFormSchema>>;
 
-export function emptyMailboxFormValues(account?: {
-  name?: string;
-  email?: string;
-}): MailboxFormValues {
-  const email = account?.email ?? '';
+/** Form values for signup. The display name starts as the Google account name. */
+export function emptyMailboxFormValues(displayName = ''): MailboxFormValues {
   return {
-    displayName: account?.name ?? '',
-    emailAddress: email,
+    displayName,
+    emailAddress: '',
     imap: {
       host: '',
       port: 993,
       security: 'SSL_TLS',
-      username: email,
+      username: '',
       password: '',
     },
     smtp: {
       host: '',
       port: 465,
       security: 'SSL_TLS',
-      username: email,
+      username: '',
       password: '',
     },
     smtpUsesImapCredentials: true,

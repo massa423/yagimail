@@ -5,7 +5,6 @@ import { LogOut } from 'lucide-react';
 import { toast } from 'sonner';
 import { Header, BottomNavigation } from '@/components';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/contexts';
 import { MailboxForm } from '@/features/mailboxes';
 import { useMailboxQuery } from '@/features/mailboxes/hooks/use-mailbox-query';
@@ -31,7 +30,7 @@ export function SettingsPageClient({ mailboxId }: SettingsPageClientProps) {
       {
         onSuccess: (result) => {
           if (result.ok) {
-            toast.success('Settings saved');
+            toast.success('Changes saved');
           } else {
             setError(result.error);
           }
@@ -61,31 +60,30 @@ export function SettingsPageClient({ mailboxId }: SettingsPageClientProps) {
         </p>
       )}
 
-      {mailbox && (
-        <MailboxForm
-          key={mailbox.id}
-          mode="edit"
-          defaultValues={mailboxToFormValues(mailbox)}
-          submitLabel="Save"
-          isSubmitting={updateMailboxMutation.isPending}
-          error={error}
-          onSubmit={handleSubmit}
-        />
-      )}
+      <div className="mx-auto flex max-w-md flex-col px-5 py-7">
+        {mailbox && (
+          <MailboxForm
+            key={mailbox.id}
+            mode="edit"
+            defaultValues={mailboxToFormValues(mailbox)}
+            submitLabel="Save changes"
+            isSubmitting={updateMailboxMutation.isPending}
+            error={error}
+            onSubmit={handleSubmit}
+          />
+        )}
 
-      <div className="p-3">
-        <Card>
-          <CardContent>
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={handleSignOut}
-            >
-              <LogOut />
-              Sign out
-            </Button>
-          </CardContent>
-        </Card>
+        <section className="mt-9 flex flex-col gap-3 border-t pt-7">
+          <h2 className="text-base font-semibold">Google account</h2>
+          <Button
+            variant="outline"
+            className="h-10 w-full"
+            onClick={handleSignOut}
+          >
+            <LogOut />
+            Sign out
+          </Button>
+        </section>
       </div>
 
       <BottomNavigation />

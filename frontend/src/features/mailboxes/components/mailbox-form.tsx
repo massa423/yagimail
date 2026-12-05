@@ -1,24 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import {
-  useForm,
-  type FieldErrors,
-  type Path,
-  type UseFormRegister,
-} from 'react-hook-form';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useForm, type Path } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   mailboxFormSchema,
   type MailboxFormValues,
@@ -26,17 +13,29 @@ import {
 import { describeMailboxSaveError } from '@/features/mailboxes/utils/describe-mailbox-save-error';
 import {
   DEFAULT_PORTS,
-  MAILBOX_PRESETS,
-} from '@/features/mailboxes/utils/presets';
+  detectProvider,
+  findProvider,
+  MAIL_PROVIDERS,
+  preferredFolderNames,
+  type ProviderId,
+} from '@/features/mailboxes/utils/providers';
 import {
   type MailboxInput,
   type MailboxSaveError,
   type MailSecurity,
   type MailServerTarget,
 } from '@/types/mailbox';
+import {
+  ChoiceGroup,
+  controlClassName,
+  Field,
+  PasswordInput,
+  Step,
+} from './form-parts';
+import ServerFields from './server-fields';
 
 type MailboxFormProps = {
-  /** signup: passwords are required. edit: an empty password keeps the current one. */
+  /** signup: a numbered sequence, passwords required. edit: an empty password keeps the current one. */
   mode: 'signup' | 'edit';
   defaultValues: MailboxFormValues;
   submitLabel: string;
@@ -50,22 +49,54 @@ type MailboxFormProps = {
 
 type FieldName = Path<MailboxFormValues>;
 
-const selectClassName =
-  'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm dark:bg-input/30';
+const PROVIDER_CHOICES: {
+  value: ProviderId;
+  label: string;
+  description: string;
+}[] = [
+  ...MAIL_PROVIDERS.map((p) => ({
+    value: p.id,
+    label: p.name,
+    description: p.requirement,
+  })),
+  { value: 'other', label: 'Other', description: 'Any IMAP server' },
+];
+
+const SECURITY_LABELS: Record<MailSecurity, string> = {
+  SSL_TLS: 'SSL/TLS',
+  STARTTLS: 'STARTTLS',
+};
+
+/**
+ * Server settings can stay collapsed when they are exactly a provider's and the
+ * user name is the email address, so nothing hidden differs from the summary.
+ */
+function canCollapseServers(values: MailboxFormValues, provider: ProviderId) {
+  return (
+    provider !== 'other' &&
+    values.smtpUsesImapCredentials &&
+    values.imap.username === values.emailAddress
+  );
+}
 
 /** Fields to highlight for an error returned by the backend. */
 function fieldsForError(
   error: MailboxSaveError,
   values: MailboxFormValues,
+  serversCollapsed: boolean,
 ): FieldName[] {
   if (error.kind !== 'connection') return [];
   const { target, reason, detail } = error;
-  // With shared credentials, the SMTP user name and password are the IMAP fields
+  // With shared credentials, the SMTP user name and password are the IMAP ones
   const credentials =
     target === 'smtp' && values.smtpUsesImapCredentials ? 'imap' : target;
   switch (reason) {
     case 'auth':
-      return [`${credentials}.username`, `${credentials}.password`];
+      return [
+        // While collapsed, the user name is the email address
+        serversCollapsed ? 'emailAddress' : `${credentials}.username`,
+        `${credentials}.password`,
+      ];
     case 'connect':
       return [`${target}.host`, `${target}.port`];
     case 'tls':
@@ -80,6 +111,10 @@ function fieldsForError(
     }
   }
 }
+
+const isInsideServerSettings = (field: FieldName) =>
+  field.startsWith('smtp.') ||
+  (field.startsWith('imap.') && field !== 'imap.password');
 
 export default function MailboxForm({
   mode,
@@ -106,30 +141,84 @@ export default function MailboxForm({
     resolver: zodResolver(schema),
     defaultValues,
   });
-  const [presetId, setPresetId] = useState('');
-  const preset = MAILBOX_PRESETS.find((p) => p.id === presetId);
-  const smtpUsesImapCredentials = watch('smtpUsesImapCredentials');
 
+  // At signup the user picks the provider first; when editing it is detected
+  const [providerId, setProviderId] = useState<ProviderId | null>(() =>
+    mode === 'edit' ? detectProvider(defaultValues) : null,
+  );
+  const [serversOpen, setServersOpen] = useState(
+    () =>
+      mode === 'edit' &&
+      !canCollapseServers(defaultValues, detectProvider(defaultValues)),
+  );
+  const provider = findProvider(providerId);
+  const serversCollapsed = provider !== undefined && !serversOpen;
+  const values = watch();
+
+  // While collapsed, the user name follows the email address
+  useEffect(() => {
+    if (serversCollapsed) {
+      setValue('imap.username', values.emailAddress.trim());
+    }
+  }, [serversCollapsed, values.emailAddress, setValue]);
+
+  const serversCollapsedRef = useRef(serversCollapsed);
+  serversCollapsedRef.current = serversCollapsed;
   useEffect(() => {
     if (!error) return;
-    for (const field of fieldsForError(error, getValues())) {
+    const fields = fieldsForError(
+      error,
+      getValues(),
+      serversCollapsedRef.current,
+    );
+    if (fields.some(isInsideServerSettings)) {
+      setServersOpen(true);
+    }
+    for (const field of fields) {
       setError(field, { type: 'server' });
     }
   }, [error, getValues, setError]);
 
-  const applyPreset = (id: string) => {
-    setPresetId(id);
-    const selected = MAILBOX_PRESETS.find((p) => p.id === id);
-    if (!selected) return;
+  const chooseProvider = (id: ProviderId) => {
+    const previous = provider;
+    setProviderId(id);
+    const selected = findProvider(id);
     const options = { shouldDirty: true };
+    if (!selected) {
+      // Moving away from a provider: its servers and folders would only mislead
+      if (previous) {
+        setValue('imap.host', '', options);
+        setValue('smtp.host', '', options);
+        setValue('trashFolder', '', options);
+        setValue('sentFolder', '', options);
+      }
+      setServersOpen(true);
+      return;
+    }
     for (const target of ['imap', 'smtp'] as const) {
       setValue(`${target}.host`, selected[target].host, options);
       setValue(`${target}.port`, selected[target].port, options);
       setValue(`${target}.security`, selected[target].security, options);
     }
-    setValue('trashFolder', selected.trashFolder, options);
-    setValue('sentFolder', selected.sentFolder, options);
+    setValue('smtpUsesImapCredentials', true, options);
+    const folders = preferredFolderNames(selected);
+    setValue('trashFolder', folders.trashFolder, options);
+    setValue('sentFolder', folders.sentFolder, options);
+    setServersOpen(false);
   };
+
+  const chooseFolderNames = (id: string) => {
+    const names = provider?.folderNames.find((n) => n.id === id);
+    if (!names) return;
+    setValue('trashFolder', names.folders.trashFolder, { shouldDirty: true });
+    setValue('sentFolder', names.folders.sentFolder, { shouldDirty: true });
+  };
+  const currentFolderNames =
+    provider?.folderNames.find(
+      (n) =>
+        n.folders.trashFolder === values.trashFolder &&
+        n.folders.sentFolder === values.sentFolder,
+    )?.id ?? null;
 
   // Switch to the standard port when the security changes, unless the port was customized
   const syncPort = (target: MailServerTarget, security: MailSecurity) => {
@@ -142,7 +231,7 @@ export default function MailboxForm({
     }
   };
 
-  // Most providers use the email address as the user name
+  // Most servers use the email address as the user name
   const fillEmptyUsernames = () => {
     const email = getValues('emailAddress').trim();
     for (const target of ['imap', 'smtp'] as const) {
@@ -152,295 +241,265 @@ export default function MailboxForm({
     }
   };
 
-  const passwordPlaceholder =
-    mode === 'edit' ? 'Leave blank to keep the current password' : undefined;
+  const step = (n: number) => (mode === 'signup' ? n : undefined);
+  const passwordPlaceholder = mode === 'edit' ? 'Unchanged' : undefined;
   const message = alert ?? (error ? describeMailboxSaveError(error) : null);
 
   return (
     <form
       onSubmit={handleSubmit(onSubmit)}
       noValidate
-      className="flex flex-col gap-3 p-3"
+      className="flex flex-col"
     >
-      <Section
-        title="Mail provider"
-        description="Fills in the server settings for a common provider."
-      >
-        <Field id="mailbox-preset" label="Provider">
-          <select
-            id="mailbox-preset"
-            className={selectClassName}
-            value={presetId}
-            onChange={(e) => applyPreset(e.target.value)}
+      <fieldset disabled={isSubmitting} className="flex min-w-0 flex-col">
+        <Step
+          number={step(1)}
+          title="Mail provider"
+          description={
+            mode === 'signup' ? 'Where your mailbox is hosted.' : undefined
+          }
+        >
+          <ChoiceGroup
+            name="mail-provider"
+            label="Mail provider"
+            choices={PROVIDER_CHOICES}
+            value={providerId}
+            onChange={chooseProvider}
+            columns={3}
+          />
+        </Step>
+
+        {providerId && (
+          <>
+            <Step number={step(2)} title="Your account">
+              <Field
+                id="mailbox-display-name"
+                label="Your name"
+                hint="Shown to the people you write to."
+                error={errors.displayName?.message}
+              >
+                <Input
+                  id="mailbox-display-name"
+                  className={controlClassName}
+                  autoComplete="name"
+                  aria-invalid={!!errors.displayName}
+                  {...register('displayName')}
+                />
+              </Field>
+              <Field
+                id="mailbox-email"
+                label="Email address"
+                error={errors.emailAddress?.message}
+              >
+                <Input
+                  id="mailbox-email"
+                  className={controlClassName}
+                  type="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  placeholder={
+                    provider?.id === 'gmail' ? 'you@gmail.com' : undefined
+                  }
+                  aria-invalid={!!errors.emailAddress}
+                  {...register('emailAddress', { onBlur: fillEmptyUsernames })}
+                />
+              </Field>
+              <Field
+                id="mailbox-imap-password"
+                label="Password"
+                hint={
+                  <>
+                    {mode === 'edit' &&
+                      'Leave blank to keep the current password. '}
+                    {!values.smtpUsesImapCredentials &&
+                      'For incoming mail. The outgoing mail password is under Mail servers. '}
+                    {provider && (
+                      <>
+                        {provider.password.hint}{' '}
+                        <a
+                          href={provider.password.helpUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium text-foreground underline underline-offset-2"
+                        >
+                          {provider.password.helpLabel}
+                        </a>
+                      </>
+                    )}
+                  </>
+                }
+                error={errors.imap?.password?.message}
+              >
+                <PasswordInput
+                  id="mailbox-imap-password"
+                  autoComplete="new-password"
+                  placeholder={passwordPlaceholder}
+                  aria-invalid={!!errors.imap?.password}
+                  {...register('imap.password')}
+                />
+              </Field>
+            </Step>
+
+            <Step
+              number={step(3)}
+              title="Mail servers"
+              description={
+                serversCollapsed
+                  ? `The standard settings for ${provider?.name}.`
+                  : 'Your provider’s help pages list these as IMAP and SMTP settings.'
+              }
+            >
+              {serversCollapsed ? (
+                <div className="flex flex-col gap-3">
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+                    {(['imap', 'smtp'] as const).map((target) => (
+                      <div key={target} className="contents">
+                        <dt className="text-muted-foreground">
+                          {target === 'imap' ? 'Incoming' : 'Outgoing'}
+                        </dt>
+                        <dd className="min-w-0 break-words">
+                          {values[target].host}, port {values[target].port},{' '}
+                          {SECURITY_LABELS[values[target].security]}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10 self-start"
+                    onClick={() => setServersOpen(true)}
+                  >
+                    Change server settings
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-7">
+                  <ServerFields
+                    target="imap"
+                    title="Incoming mail (IMAP)"
+                    register={register}
+                    errors={errors}
+                    credentials="username"
+                    onSecurityChange={syncPort}
+                  />
+                  <ServerFields
+                    target="smtp"
+                    title="Outgoing mail (SMTP)"
+                    register={register}
+                    errors={errors}
+                    credentials={
+                      values.smtpUsesImapCredentials
+                        ? 'none'
+                        : 'username-and-password'
+                    }
+                    passwordPlaceholder={passwordPlaceholder}
+                    onSecurityChange={syncPort}
+                  >
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-[#0d1630]"
+                        {...register('smtpUsesImapCredentials')}
+                      />
+                      Same user name and password as incoming mail
+                    </label>
+                  </ServerFields>
+                </div>
+              )}
+            </Step>
+
+            <Step
+              number={step(4)}
+              title="Folders"
+              description="Where deleted mail is moved and sent mail is saved, as named on your mail server."
+            >
+              {provider && provider.folderNames.length > 1 && (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-sm font-medium">
+                    {provider.name} display language
+                  </p>
+                  <ChoiceGroup
+                    name="folder-names"
+                    label={`${provider.name} display language`}
+                    choices={provider.folderNames.map((n) => ({
+                      value: n.id,
+                      label: n.label,
+                    }))}
+                    value={currentFolderNames}
+                    onChange={chooseFolderNames}
+                    columns={2}
+                  />
+                </div>
+              )}
+              <Field
+                id="mailbox-trash-folder"
+                label="Trash folder"
+                error={errors.trashFolder?.message}
+              >
+                <Input
+                  id="mailbox-trash-folder"
+                  className={controlClassName}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  aria-invalid={!!errors.trashFolder}
+                  {...register('trashFolder')}
+                />
+              </Field>
+              <Field
+                id="mailbox-sent-folder"
+                label="Sent folder"
+                error={errors.sentFolder?.message}
+              >
+                <Input
+                  id="mailbox-sent-folder"
+                  className={controlClassName}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  aria-invalid={!!errors.sentFolder}
+                  {...register('sentFolder')}
+                />
+              </Field>
+            </Step>
+          </>
+        )}
+      </fieldset>
+
+      {providerId && (
+        <div className="flex flex-col gap-3 border-t pt-7">
+          {message && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              {message}
+            </div>
+          )}
+          <Button
+            type="submit"
+            className="h-11 text-base"
+            disabled={isSubmitting}
           >
-            <option value="">Other (enter manually)</option>
-            {MAILBOX_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {preset && <p className="text-muted-foreground">{preset.note}</p>}
-      </Section>
-
-      <Section title="Account">
-        <Field
-          id="mailbox-display-name"
-          label="Your name"
-          hint="Shown to recipients as the sender name."
-          error={errors.displayName?.message}
-        >
-          <Input
-            id="mailbox-display-name"
-            autoComplete="name"
-            aria-invalid={!!errors.displayName}
-            {...register('displayName')}
-          />
-        </Field>
-        <Field
-          id="mailbox-email"
-          label="Email address"
-          error={errors.emailAddress?.message}
-        >
-          <Input
-            id="mailbox-email"
-            type="email"
-            inputMode="email"
-            autoCapitalize="none"
-            autoComplete="email"
-            aria-invalid={!!errors.emailAddress}
-            {...register('emailAddress', { onBlur: fillEmptyUsernames })}
-          />
-        </Field>
-      </Section>
-
-      <ServerSection
-        target="imap"
-        title="Incoming mail (IMAP)"
-        register={register}
-        errors={errors}
-        showCredentials
-        passwordPlaceholder={passwordPlaceholder}
-        onSecurityChange={syncPort}
-      />
-
-      <ServerSection
-        target="smtp"
-        title="Outgoing mail (SMTP)"
-        register={register}
-        errors={errors}
-        showCredentials={!smtpUsesImapCredentials}
-        passwordPlaceholder={passwordPlaceholder}
-        onSecurityChange={syncPort}
-      >
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-primary"
-            {...register('smtpUsesImapCredentials')}
-          />
-          Use the same user name and password as IMAP
-        </label>
-      </ServerSection>
-
-      <Section
-        title="Folders"
-        description="Folder names on the IMAP server. Deleted mails are moved to the trash folder, and sent mails are saved to the sent folder."
-      >
-        <Field
-          id="mailbox-trash-folder"
-          label="Trash folder"
-          error={errors.trashFolder?.message}
-        >
-          <Input
-            id="mailbox-trash-folder"
-            autoCapitalize="none"
-            autoCorrect="off"
-            aria-invalid={!!errors.trashFolder}
-            {...register('trashFolder')}
-          />
-        </Field>
-        <Field
-          id="mailbox-sent-folder"
-          label="Sent folder"
-          error={errors.sentFolder?.message}
-        >
-          <Input
-            id="mailbox-sent-folder"
-            autoCapitalize="none"
-            autoCorrect="off"
-            aria-invalid={!!errors.sentFolder}
-            {...register('sentFolder')}
-          />
-        </Field>
-      </Section>
-
-      {message && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-        >
-          {message}
+            {isSubmitting ? (
+              <>
+                <Loader2 className="animate-spin" />
+                Checking the connection…
+              </>
+            ) : (
+              submitLabel
+            )}
+          </Button>
+          <p
+            aria-live="polite"
+            className="text-center text-xs text-muted-foreground"
+          >
+            {isSubmitting
+              ? 'Signing in to your incoming and outgoing mail servers. This can take up to a minute.'
+              : 'Nothing is saved until both servers accept the connection.'}
+          </p>
         </div>
       )}
-
-      <Button type="submit" size="lg" disabled={isSubmitting}>
-        {isSubmitting ? (
-          <>
-            <Loader2 className="animate-spin" />
-            Checking the connection…
-          </>
-        ) : (
-          submitLabel
-        )}
-      </Button>
     </form>
-  );
-}
-
-type ServerSectionProps = {
-  target: MailServerTarget;
-  title: string;
-  register: UseFormRegister<MailboxFormValues>;
-  errors: FieldErrors<MailboxFormValues>;
-  showCredentials: boolean;
-  passwordPlaceholder?: string;
-  onSecurityChange: (target: MailServerTarget, security: MailSecurity) => void;
-  children?: ReactNode;
-};
-
-function ServerSection({
-  target,
-  title,
-  register,
-  errors,
-  showCredentials,
-  passwordPlaceholder,
-  onSecurityChange,
-  children,
-}: ServerSectionProps) {
-  const fieldErrors = errors[target];
-  const id = (name: string) => `mailbox-${target}-${name}`;
-
-  return (
-    <Section title={title}>
-      <Field id={id('host')} label="Server" error={fieldErrors?.host?.message}>
-        <Input
-          id={id('host')}
-          inputMode="url"
-          autoCapitalize="none"
-          autoCorrect="off"
-          placeholder={`${target}.example.com`}
-          aria-invalid={!!fieldErrors?.host}
-          {...register(`${target}.host`)}
-        />
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field
-          id={id('security')}
-          label="Security"
-          error={fieldErrors?.security?.message}
-        >
-          <select
-            id={id('security')}
-            className={selectClassName}
-            aria-invalid={!!fieldErrors?.security}
-            {...register(`${target}.security`, {
-              onChange: (e) =>
-                onSecurityChange(target, e.target.value as MailSecurity),
-            })}
-          >
-            <option value="SSL_TLS">SSL/TLS</option>
-            <option value="STARTTLS">STARTTLS</option>
-          </select>
-        </Field>
-        <Field id={id('port')} label="Port" error={fieldErrors?.port?.message}>
-          <Input
-            id={id('port')}
-            type="number"
-            inputMode="numeric"
-            aria-invalid={!!fieldErrors?.port}
-            {...register(`${target}.port`, { valueAsNumber: true })}
-          />
-        </Field>
-      </div>
-      {children}
-      {showCredentials && (
-        <>
-          <Field
-            id={id('username')}
-            label="User name"
-            error={fieldErrors?.username?.message}
-          >
-            <Input
-              id={id('username')}
-              autoCapitalize="none"
-              autoCorrect="off"
-              autoComplete="off"
-              aria-invalid={!!fieldErrors?.username}
-              {...register(`${target}.username`)}
-            />
-          </Field>
-          <Field
-            id={id('password')}
-            label="Password"
-            error={fieldErrors?.password?.message}
-          >
-            <Input
-              id={id('password')}
-              type="password"
-              autoComplete="new-password"
-              placeholder={passwordPlaceholder}
-              aria-invalid={!!fieldErrors?.password}
-              {...register(`${target}.password`)}
-            />
-          </Field>
-        </>
-      )}
-    </Section>
-  );
-}
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">{children}</CardContent>
-    </Card>
-  );
-}
-
-function Field({
-  id,
-  label,
-  hint,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  error?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
-    </div>
   );
 }

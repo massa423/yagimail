@@ -2,11 +2,9 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Unbounded } from 'next/font/google';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '@/contexts';
-
-const unbounded = Unbounded({ subsets: ['latin'], weight: ['500'] });
+import { unbounded } from '@/lib/fonts';
 
 export default function LoginPage() {
   const { login } = useAuth();
