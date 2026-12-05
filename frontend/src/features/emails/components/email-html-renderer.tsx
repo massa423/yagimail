@@ -6,18 +6,46 @@ type EmailHtmlRendererProps = {
   html: string;
 };
 
+const EXTERNAL_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+
+// The sandbox blocks navigating the app's window, and a link opening inside
+// the frame shows the page cramped (or not at all, for sites that refuse to
+// be framed), so every external link opens in a new tab.
+function openLinksInNewTab(doc: Document) {
+  doc
+    .querySelectorAll<
+      HTMLAnchorElement | HTMLAreaElement
+    >('a[href], area[href]')
+    .forEach((link) => {
+      if (link.getAttribute('href')?.startsWith('#')) {
+        link.target = '_self';
+      } else if (EXTERNAL_LINK_PROTOCOLS.has(link.protocol)) {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      } else {
+        link.removeAttribute('href');
+      }
+    });
+}
+
 export function EmailHtmlRenderer({ html }: EmailHtmlRendererProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(300);
   const [scale, setScale] = useState(1);
 
-  // No CSS overrides - render email HTML as-is, then scale to fit
+  // No CSS overrides - render email HTML as-is, then scale to fit.
+  // The frame shares the app's origin and popups escape the sandbox, so the
+  // CSP keeps javascript: links from running script in a popup; it applies
+  // from the start, before openLinksInNewTab runs on load. <base> opens links
+  // in a new tab until then.
   const srcdoc = `
 <!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'none'">
+<base target="_blank">
 <style>
   html, body {
     margin: 0;
@@ -64,8 +92,15 @@ export function EmailHtmlRenderer({ html }: EmailHtmlRendererProps) {
     const iframe = iframeRef.current;
     if (!iframe) return;
 
-    iframe.addEventListener('load', adjustSize);
-    return () => iframe.removeEventListener('load', adjustSize);
+    const handleLoad = () => {
+      if (iframe.contentDocument) {
+        openLinksInNewTab(iframe.contentDocument);
+      }
+      adjustSize();
+    };
+
+    iframe.addEventListener('load', handleLoad);
+    return () => iframe.removeEventListener('load', handleLoad);
   }, [html, adjustSize]);
 
   return (
@@ -73,7 +108,7 @@ export function EmailHtmlRenderer({ html }: EmailHtmlRendererProps) {
       <iframe
         ref={iframeRef}
         srcDoc={srcdoc}
-        sandbox="allow-same-origin"
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         style={{
           width: scale < 1 ? `${100 / scale}%` : '100%',
           height: scale < 1 ? `${height / scale}px` : `${height}px`,
