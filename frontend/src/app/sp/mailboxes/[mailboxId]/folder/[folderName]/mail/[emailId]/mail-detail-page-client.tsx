@@ -1,7 +1,10 @@
 'use client';
 
 import { Header, BottomNavigation } from '@/components';
-import { MailDetail as MailDetailComponent } from '@/features/emails';
+import {
+  MailDetail as MailDetailComponent,
+  MailDetailSkeleton,
+} from '@/features/emails';
 import { useMailDetailQuery } from '@/features/emails/hooks/use-mail-detail-query';
 import { useMarkReadOnOpen } from '@/features/emails/hooks/use-mark-read-on-open';
 import { useToggleFlagMutation } from '@/features/emails/hooks/use-toggle-flag-mutation';
@@ -27,7 +30,18 @@ export function MailDetailPageClient({
   useMarkReadOnOpen(mailboxId, folderId, emailId, email);
 
   if (isPending) {
-    return null;
+    return (
+      <div className="min-h-screen bg-background">
+        <Header
+          title=""
+          showBackButton={true}
+          backPath={folderRoute(mailboxId, folderId)}
+        />
+        <MailDetailSkeleton />
+        <BottomNavigation />
+        <div className="h-16"></div>
+      </div>
+    );
   }
 
   if (!email) {
