@@ -9,7 +9,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { ComposeMailModal } from '@/features/emails';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useParams, usePathname, useRouter } from 'next/navigation';
+import { mailboxRoute, settingsRoute } from '@/utils/navigation';
 
 type NavItem = {
   id: string;
@@ -24,19 +25,23 @@ export default function BottomNavigation() {
     { id: 'compose', label: '作成', icon: ComposeIcon },
     { id: 'settings', label: '設定', icon: SettingsIcon },
   ];
-  const [activeNavItem, setActiveNavItem] = useState('home');
+  // Rendered outside a mailbox too (e.g. loading screens), where there is no mailboxId
+  const { mailboxId } = useParams<{ mailboxId?: string }>();
+  const pathname = usePathname();
+  const activeNavItem = pathname.endsWith('/settings') ? 'settings' : 'home';
   const [composeOpen, setComposeOpen] = useState(false);
   const router = useRouter();
 
   const handleNavClick = (itemId: string) => {
     if (itemId === 'compose') {
-      // モーダルは遷移先ではないため activeNavItem は変えない
       setComposeOpen(true);
       return;
     }
-    setActiveNavItem(itemId);
     if (itemId === 'home') {
-      router.push('/sp');
+      router.push(mailboxId ? mailboxRoute(mailboxId) : '/sp');
+    }
+    if (itemId === 'settings' && mailboxId) {
+      router.push(settingsRoute(mailboxId));
     }
   };
 
@@ -46,11 +51,13 @@ export default function BottomNavigation() {
         {navItems.map((item) => {
           const IconComponent = item.icon;
           const isActive = activeNavItem === item.id;
+          const needsMailbox = item.id === 'compose' || item.id === 'settings';
           return (
             <Button
               key={item.id}
               variant="ghost"
               className={`flex flex-col h-auto gap-0.5 py-2 px-4 ${isActive ? 'text-primary' : 'text-muted-foreground'}`}
+              disabled={needsMailbox && !mailboxId}
               onClick={() => handleNavClick(item.id)}
             >
               <IconComponent className="w-5 h-5" />
@@ -59,7 +66,13 @@ export default function BottomNavigation() {
           );
         })}
       </div>
-      <ComposeMailModal open={composeOpen} onOpenChange={setComposeOpen} />
+      {mailboxId && (
+        <ComposeMailModal
+          mailboxId={mailboxId}
+          open={composeOpen}
+          onOpenChange={setComposeOpen}
+        />
+      )}
     </nav>
   );
 }

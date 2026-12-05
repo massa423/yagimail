@@ -3,9 +3,14 @@
 import FolderItem from '@/features/folders/components/folder-item';
 import { Card } from '@/components/ui/card';
 import { useFoldersQuery } from '@/features/folders/hooks/use-folders-query';
+import { folderRoute } from '@/utils/navigation';
 
-export default function FolderList() {
-  const { data: folders } = useFoldersQuery();
+type FolderListProps = {
+  mailboxId: string;
+};
+
+export default function FolderList({ mailboxId }: FolderListProps) {
+  const { data: folders } = useFoldersQuery(mailboxId);
 
   if (!folders) {
     return null;
@@ -18,6 +23,7 @@ export default function FolderList() {
           <FolderItem
             key={folder.id}
             folder={folder}
+            href={folderRoute(mailboxId, folder.id)}
             isLast={index === folders.length - 1}
           />
         ))}

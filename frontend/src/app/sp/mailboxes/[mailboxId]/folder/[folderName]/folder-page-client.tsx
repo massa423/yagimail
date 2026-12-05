@@ -10,15 +10,20 @@ import { useMailsQuery } from '@/features/emails/hooks/use-mails-query';
 import { useToggleFlagMutation } from '@/features/emails/hooks/use-toggle-flag-mutation';
 import { useMarkReadMutation } from '@/features/emails/hooks/use-mark-read-mutation';
 import { useMoveToTrashMutation } from '@/features/emails/hooks/use-move-to-trash-mutation';
+import { mailboxRoute } from '@/utils/navigation';
 
 type FolderPageClientProps = {
+  mailboxId: string;
   folderId: string;
 };
 
-export function FolderPageClient({ folderId }: FolderPageClientProps) {
+export function FolderPageClient({
+  mailboxId,
+  folderId,
+}: FolderPageClientProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isPending } =
-    useMailsQuery(folderId);
+    useMailsQuery(mailboxId, folderId);
   const emails = data?.pages.flat() ?? [];
 
   const toggleFlagMutation = useToggleFlagMutation();
@@ -44,25 +49,35 @@ export function FolderPageClient({ folderId }: FolderPageClientProps) {
   };
 
   const handleStarClick = (emailId: string) => {
-    toggleFlagMutation.mutate({ folderId, mailId: emailId });
+    toggleFlagMutation.mutate({ mailboxId, folderId, mailId: emailId });
   };
 
   const handleMarkRead = () => {
     const ids = Array.from(selectedIds);
     setSelectedIds(new Set());
-    markReadMutation.mutate({ folderId, mailIds: ids, isRead: true });
+    markReadMutation.mutate({
+      mailboxId,
+      folderId,
+      mailIds: ids,
+      isRead: true,
+    });
   };
 
   const handleMarkUnread = () => {
     const ids = Array.from(selectedIds);
     setSelectedIds(new Set());
-    markReadMutation.mutate({ folderId, mailIds: ids, isRead: false });
+    markReadMutation.mutate({
+      mailboxId,
+      folderId,
+      mailIds: ids,
+      isRead: false,
+    });
   };
 
   const handleMoveToTrash = () => {
     const ids = Array.from(selectedIds);
     setSelectedIds(new Set());
-    moveToTrashMutation.mutate({ folderId, mailIds: ids });
+    moveToTrashMutation.mutate({ mailboxId, folderId, mailIds: ids });
   };
 
   const handleSelectAll = () => {
@@ -109,12 +124,13 @@ export function FolderPageClient({ folderId }: FolderPageClientProps) {
       <Header
         title={selectedCount > 0 ? `${selectedCount}件選択中` : folderId}
         showBackButton={true}
-        backPath="/sp"
+        backPath={mailboxRoute(mailboxId)}
         bottomContent={selectAllBar}
       />
 
       <MailList
         emails={emails}
+        mailboxId={mailboxId}
         folderId={folderId}
         onStarClick={handleStarClick}
         selectedIds={selectedIds}

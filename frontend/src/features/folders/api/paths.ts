@@ -1,7 +1,3 @@
-export function folderListPath(): string {
-  return '/api/v1/folders';
-}
-
-export function backendUrl(): string {
-  return process.env.BACKEND_URL ?? 'http://localhost:8080';
+export function folderListPath(mailboxId: string): string {
+  return `/api/v1/mailboxes/${encodeURIComponent(mailboxId)}/folders`;
 }

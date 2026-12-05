@@ -1,8 +1,22 @@
+// Everything read from a mailbox lives under mailbox(mailboxId), so invalidating
+// that key refreshes the mailbox settings together with its folders and mails.
 export const queryKeys = {
-  folders: () => ['folders'] as const,
-  mailsInFolder: (folderId: string) => ['folders', folderId, 'mails'] as const,
-  mailsInFolderInfinite: (folderId: string, limit: number) =>
-    ['folders', folderId, 'mails', 'infinite', { limit }] as const,
-  mailDetail: (folderId: string, mailId: string) =>
-    ['folders', folderId, 'mails', mailId] as const,
+  me: () => ['me'] as const,
+  mailboxes: () => ['mailboxes'] as const,
+  mailbox: (mailboxId: string) => ['mailbox', mailboxId] as const,
+  folders: (mailboxId: string) => ['mailbox', mailboxId, 'folders'] as const,
+  mailsInFolder: (mailboxId: string, folderId: string) =>
+    ['mailbox', mailboxId, 'folders', folderId, 'mails'] as const,
+  mailsInFolderInfinite: (mailboxId: string, folderId: string, limit: number) =>
+    [
+      'mailbox',
+      mailboxId,
+      'folders',
+      folderId,
+      'mails',
+      'infinite',
+      { limit },
+    ] as const,
+  mailDetail: (mailboxId: string, folderId: string, mailId: string) =>
+    ['mailbox', mailboxId, 'folders', folderId, 'mails', mailId] as const,
 };

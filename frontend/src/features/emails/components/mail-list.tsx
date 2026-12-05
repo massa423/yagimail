@@ -5,9 +5,11 @@ import { Loader2 } from 'lucide-react';
 import MailItem from '@/features/emails/components/mail-item';
 import { Card } from '@/components/ui/card';
 import { type MailItem as MailItemType } from '@/types/mail';
+import { mailRoute } from '@/utils/navigation';
 
 type MailListProps = {
   emails: MailItemType[];
+  mailboxId: string;
   folderId: string;
   onStarClick?: (emailId: string) => void;
   selectedIds?: Set<string>;
@@ -19,6 +21,7 @@ type MailListProps = {
 
 export default function MailList({
   emails,
+  mailboxId,
   folderId,
   onStarClick,
   selectedIds,
@@ -64,7 +67,7 @@ export default function MailList({
             mail={email}
             onStarClick={() => onStarClick?.(email.id)}
             isLast={index === emails.length - 1}
-            href={`/sp/folder/${encodeURIComponent(folderId)}/mail/${email.id}`}
+            href={mailRoute(mailboxId, folderId, email.id)}
             isSelected={selectedIds?.has(email.id) ?? false}
             onSelect={() => onSelect?.(email.id)}
           />

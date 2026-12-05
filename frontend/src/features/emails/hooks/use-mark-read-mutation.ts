@@ -15,7 +15,12 @@ import { type InfiniteData } from '@tanstack/react-query';
 
 const INITIAL_LIMIT = 100;
 
-type Vars = { folderId: string; mailIds: string[]; isRead: boolean };
+type Vars = {
+  mailboxId: string;
+  folderId: string;
+  mailIds: string[];
+  isRead: boolean;
+};
 type Ctx = {
   prevList: InfiniteData<MailItem[], number> | undefined;
   prevFolders: MailFolder[] | undefined;
@@ -26,14 +31,22 @@ export function useMarkReadMutation() {
   const qc = useQueryClient();
 
   return useMutation<void, Error, Vars, Ctx>({
-    mutationFn: ({ folderId, mailIds, isRead }) =>
-      isRead ? markRead(folderId, mailIds) : markUnread(folderId, mailIds),
-    onMutate: async ({ folderId, mailIds, isRead }) => {
-      await qc.cancelQueries({ queryKey: queryKeys.mailsInFolder(folderId) });
-      await qc.cancelQueries({ queryKey: queryKeys.folders() });
+    mutationFn: ({ mailboxId, folderId, mailIds, isRead }) =>
+      isRead
+        ? markRead(mailboxId, folderId, mailIds)
+        : markUnread(mailboxId, folderId, mailIds),
+    onMutate: async ({ mailboxId, folderId, mailIds, isRead }) => {
+      await qc.cancelQueries({
+        queryKey: queryKeys.mailsInFolder(mailboxId, folderId),
+      });
+      await qc.cancelQueries({ queryKey: queryKeys.folders(mailboxId) });
 
-      const listKey = queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT);
-      const foldersKey = queryKeys.folders();
+      const listKey = queryKeys.mailsInFolderInfinite(
+        mailboxId,
+        folderId,
+        INITIAL_LIMIT,
+      );
+      const foldersKey = queryKeys.folders(mailboxId);
       const idSet = new Set(mailIds);
 
       const prevList =
@@ -60,7 +73,7 @@ export function useMarkReadMutation() {
 
       const prevDetails = new Map<string, MailDetail | null | undefined>();
       for (const id of mailIds) {
-        const detailKey = queryKeys.mailDetail(folderId, id);
+        const detailKey = queryKeys.mailDetail(mailboxId, folderId, id);
         prevDetails.set(id, qc.getQueryData<MailDetail | null>(detailKey));
         qc.setQueryData(detailKey, (d: MailDetail | null | undefined) =>
           d ? { ...d, isRead } : d,
@@ -69,22 +82,22 @@ export function useMarkReadMutation() {
 
       return { prevList, prevFolders, prevDetails };
     },
-    onError: (_err, { folderId, isRead }, ctx) => {
+    onError: (_err, { mailboxId, folderId, isRead }, ctx) => {
       if (!ctx) return;
       qc.setQueryData(
-        queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT),
+        queryKeys.mailsInFolderInfinite(mailboxId, folderId, INITIAL_LIMIT),
         ctx.prevList,
       );
-      qc.setQueryData(queryKeys.folders(), ctx.prevFolders);
+      qc.setQueryData(queryKeys.folders(mailboxId), ctx.prevFolders);
       for (const [id, prev] of ctx.prevDetails) {
-        qc.setQueryData(queryKeys.mailDetail(folderId, id), prev);
+        qc.setQueryData(queryKeys.mailDetail(mailboxId, folderId, id), prev);
       }
       toast.error(
         isRead ? '既読への変更に失敗しました' : '未読への変更に失敗しました',
       );
     },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.folders() });
+    onSettled: (_data, _err, { mailboxId }) => {
+      qc.invalidateQueries({ queryKey: queryKeys.folders(mailboxId) });
     },
   });
 }

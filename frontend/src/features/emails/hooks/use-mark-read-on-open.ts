@@ -20,6 +20,7 @@ const INITIAL_LIMIT = 100;
 // from cache with isRead: false (e.g. reopened right after "mark as unread"):
 // no GET reached the server, so an explicit mark-read request is required.
 export function useMarkReadOnOpen(
+  mailboxId: string,
   folderId: string,
   mailId: string,
   mail: MailDetail | null | undefined,
@@ -33,11 +34,20 @@ export function useMarkReadOnOpen(
     handledIdRef.current = mailId;
 
     if (!mail.isRead) {
-      markReadMutation.mutate({ folderId, mailIds: [mailId], isRead: true });
+      markReadMutation.mutate({
+        mailboxId,
+        folderId,
+        mailIds: [mailId],
+        isRead: true,
+      });
       return;
     }
 
-    const listKey = queryKeys.mailsInFolderInfinite(folderId, INITIAL_LIMIT);
+    const listKey = queryKeys.mailsInFolderInfinite(
+      mailboxId,
+      folderId,
+      INITIAL_LIMIT,
+    );
     const idSet = new Set([mailId]);
     const delta = countAffectedRead(
       qc.getQueryData<InfiniteData<MailItem[], number>>(listKey),
@@ -51,11 +61,13 @@ export function useMarkReadOnOpen(
       (data: InfiniteData<MailItem[], number> | undefined) =>
         setReadInPages(data, idSet, true),
     );
-    qc.setQueryData(queryKeys.folders(), (folders: MailFolder[] | undefined) =>
-      adjustFolder(folders, folderId, (f) => ({
-        ...f,
-        messagesUnread: Math.max(0, f.messagesUnread - delta),
-      })),
+    qc.setQueryData(
+      queryKeys.folders(mailboxId),
+      (folders: MailFolder[] | undefined) =>
+        adjustFolder(folders, folderId, (f) => ({
+          ...f,
+          messagesUnread: Math.max(0, f.messagesUnread - delta),
+        })),
     );
-  }, [mail, folderId, mailId, qc, markReadMutation]);
+  }, [mail, mailboxId, folderId, mailId, qc, markReadMutation]);
 }

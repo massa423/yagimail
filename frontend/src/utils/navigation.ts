@@ -1,11 +1,15 @@
-export const encodeRouterPath = (path: string): string => {
-  return encodeURIComponent(path);
-};
+export const mailboxRoute = (mailboxId: string): string =>
+  `/sp/mailboxes/${encodeURIComponent(mailboxId)}`;
 
-export const decodeRouterPath = (path: string): string => {
-  return decodeURIComponent(path);
-};
+export const folderRoute = (mailboxId: string, folderId: string): string =>
+  `${mailboxRoute(mailboxId)}/folder/${encodeURIComponent(folderId)}`;
 
-export const generateFolderPath = (folderName: string): string => {
-  return `/sp/folder/${encodeRouterPath(folderName)}`;
-};
+export const mailRoute = (
+  mailboxId: string,
+  folderId: string,
+  mailId: string,
+): string =>
+  `${folderRoute(mailboxId, folderId)}/mail/${encodeURIComponent(mailId)}`;
+
+export const settingsRoute = (mailboxId: string): string =>
+  `${mailboxRoute(mailboxId)}/settings`;

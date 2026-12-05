@@ -5,19 +5,26 @@ import { MailDetail as MailDetailComponent } from '@/features/emails';
 import { useMailDetailQuery } from '@/features/emails/hooks/use-mail-detail-query';
 import { useMarkReadOnOpen } from '@/features/emails/hooks/use-mark-read-on-open';
 import { useToggleFlagMutation } from '@/features/emails/hooks/use-toggle-flag-mutation';
+import { folderRoute } from '@/utils/navigation';
 
 type MailDetailPageClientProps = {
+  mailboxId: string;
   folderId: string;
   emailId: string;
 };
 
 export function MailDetailPageClient({
+  mailboxId,
   folderId,
   emailId,
 }: MailDetailPageClientProps) {
-  const { data: email, isPending } = useMailDetailQuery(folderId, emailId);
+  const { data: email, isPending } = useMailDetailQuery(
+    mailboxId,
+    folderId,
+    emailId,
+  );
   const toggleFlagMutation = useToggleFlagMutation();
-  useMarkReadOnOpen(folderId, emailId, email);
+  useMarkReadOnOpen(mailboxId, folderId, emailId, email);
 
   if (isPending) {
     return null;
@@ -44,7 +51,7 @@ export function MailDetailPageClient({
   };
 
   const handleStarToggle = () => {
-    toggleFlagMutation.mutate({ folderId, mailId: emailId });
+    toggleFlagMutation.mutate({ mailboxId, folderId, mailId: emailId });
   };
 
   return (
@@ -52,7 +59,7 @@ export function MailDetailPageClient({
       <Header
         title={email.subject}
         showBackButton={true}
-        backPath={`/sp/folder/${encodeURIComponent(folderId)}`}
+        backPath={folderRoute(mailboxId, folderId)}
       />
 
       <MailDetailComponent
