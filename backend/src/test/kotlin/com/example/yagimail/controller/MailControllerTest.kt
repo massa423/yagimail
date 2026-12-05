@@ -1,5 +1,8 @@
 package com.example.yagimail.controller
 
+import com.example.yagimail.TEST_MAILBOX_ID
+import com.example.yagimail.TEST_USER_ID
+import com.example.yagimail.asTestUser
 import com.example.yagimail.domain.model.MailDetail
 import com.example.yagimail.usecase.GetMailUseCase
 import com.example.yagimail.usecase.MarkReadUseCase
@@ -38,7 +41,7 @@ class MailControllerTest {
     private lateinit var markReadUseCase: MarkReadUseCase
 
     @Test
-    fun `GET api v1 folders folderId mails mailId はメール詳細をJSON形式で返す`() {
+    fun `GET api v1 mailboxes mailboxId folders folderId mails mailId はメール詳細をJSON形式で返す`() {
         val mockDetail =
             MailDetail(
                 id = "12345",
@@ -52,10 +55,10 @@ class MailControllerTest {
                 bodyText = "Plain text body",
                 bodyHtml = "<html><body>HTML body</body></html>",
             )
-        given(getMailUseCase.execute("INBOX", "12345")).willReturn(mockDetail)
+        given(getMailUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", "12345")).willReturn(mockDetail)
 
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails/12345"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/12345").asTestUser())
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value("12345"))
             .andExpect(jsonPath("$.subject").value("Hello"))
@@ -68,103 +71,109 @@ class MailControllerTest {
     }
 
     @Test
-    fun `GET api v1 folders folderId mails mailId は存在しないmailIdに対して404を返す`() {
-        given(getMailUseCase.execute("INBOX", "99999")).willReturn(null)
+    fun `GET api v1 mailboxes mailboxId folders folderId mails mailId は存在しないmailIdに対して404を返す`() {
+        given(getMailUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", "99999")).willReturn(null)
 
         mockMvc
-            .perform(get("/api/v1/folders/INBOX/mails/99999"))
+            .perform(get("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/99999").asTestUser())
             .andExpect(status().isNotFound())
     }
 
     @Test
-    fun `PATCH api v1 folders folderId mails mailId flag はフラグを切り替えてisStarredを返す`() {
-        given(toggleFlagUseCase.execute("INBOX", "12345")).willReturn(true)
+    fun `PATCH api v1 mailboxes mailboxId folders folderId mails mailId flag はフラグを切り替えてisStarredを返す`() {
+        given(toggleFlagUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", "12345")).willReturn(true)
 
         mockMvc
-            .perform(patch("/api/v1/folders/INBOX/mails/12345/flag"))
+            .perform(patch("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/12345/flag").asTestUser())
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.isStarred").value(true))
     }
 
     @Test
-    fun `PATCH api v1 folders folderId mails mailId flag は存在しないmailIdに対して404を返す`() {
-        given(toggleFlagUseCase.execute("INBOX", "99999"))
+    fun `PATCH api v1 mailboxes mailboxId folders folderId mails mailId flag は存在しないmailIdに対して404を返す`() {
+        given(toggleFlagUseCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", "99999"))
             .willThrow(NoSuchElementException("Mail not found: 99999"))
 
         mockMvc
-            .perform(patch("/api/v1/folders/INBOX/mails/99999/flag"))
+            .perform(patch("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/99999/flag").asTestUser())
             .andExpect(status().isNotFound())
     }
 
     @Test
-    fun `PATCH api v1 folders folderId mails read は複数メールを既読にして204を返す`() {
-        willDoNothing().given(markReadUseCase).execute("INBOX", listOf("12345", "67890"), true)
+    fun `PATCH api v1 mailboxes mailboxId folders folderId mails read は複数メールを既読にして204を返す`() {
+        willDoNothing().given(markReadUseCase).execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", listOf("12345", "67890"), true)
 
         mockMvc
             .perform(
-                patch("/api/v1/folders/INBOX/mails/read")
+                patch("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/read")
+                    .asTestUser()
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"mailIds":["12345","67890"],"isRead":true}"""),
             ).andExpect(status().isNoContent())
     }
 
     @Test
-    fun `PATCH api v1 folders folderId mails read は複数メールを未読にして204を返す`() {
-        willDoNothing().given(markReadUseCase).execute("INBOX", listOf("12345", "67890"), false)
+    fun `PATCH api v1 mailboxes mailboxId folders folderId mails read は複数メールを未読にして204を返す`() {
+        willDoNothing().given(markReadUseCase).execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", listOf("12345", "67890"), false)
 
         mockMvc
             .perform(
-                patch("/api/v1/folders/INBOX/mails/read")
+                patch("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/read")
+                    .asTestUser()
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"mailIds":["12345","67890"],"isRead":false}"""),
             ).andExpect(status().isNoContent())
     }
 
     @Test
-    fun `PATCH api v1 folders folderId mails read は存在しないmailIdに対して404を返す`() {
+    fun `PATCH api v1 mailboxes mailboxId folders folderId mails read は存在しないmailIdに対して404を返す`() {
         willThrow(NoSuchElementException("No mails found"))
             .given(markReadUseCase)
-            .execute("INBOX", listOf("99999"), true)
+            .execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", listOf("99999"), true)
 
         mockMvc
             .perform(
-                patch("/api/v1/folders/INBOX/mails/read")
+                patch("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/read")
+                    .asTestUser()
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"mailIds":["99999"],"isRead":true}"""),
             ).andExpect(status().isNotFound())
     }
 
     @Test
-    fun `PATCH api v1 folders folderId mails read は空のmailIdsに対して400を返す`() {
+    fun `PATCH api v1 mailboxes mailboxId folders folderId mails read は空のmailIdsに対して400を返す`() {
         mockMvc
             .perform(
-                patch("/api/v1/folders/INBOX/mails/read")
+                patch("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/read")
+                    .asTestUser()
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"mailIds":[],"isRead":true}"""),
             ).andExpect(status().isBadRequest())
     }
 
     @Test
-    fun `POST api v1 folders folderId mails trash は複数メールをゴミ箱へ移動して204を返す`() {
-        willDoNothing().given(moveToTrashUseCase).execute("INBOX", listOf("12345", "67890"))
+    fun `POST api v1 mailboxes mailboxId folders folderId mails trash は複数メールをゴミ箱へ移動して204を返す`() {
+        willDoNothing().given(moveToTrashUseCase).execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", listOf("12345", "67890"))
 
         mockMvc
             .perform(
-                post("/api/v1/folders/INBOX/mails/trash")
+                post("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/trash")
+                    .asTestUser()
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"mailIds":["12345","67890"]}"""),
             ).andExpect(status().isNoContent())
     }
 
     @Test
-    fun `POST api v1 folders folderId mails trash は存在しないmailIdに対して404を返す`() {
+    fun `POST api v1 mailboxes mailboxId folders folderId mails trash は存在しないmailIdに対して404を返す`() {
         willThrow(NoSuchElementException("No mails found"))
             .given(moveToTrashUseCase)
-            .execute("INBOX", listOf("99999"))
+            .execute(TEST_USER_ID, TEST_MAILBOX_ID, "INBOX", listOf("99999"))
 
         mockMvc
             .perform(
-                post("/api/v1/folders/INBOX/mails/trash")
+                post("/api/v1/mailboxes/$TEST_MAILBOX_ID/folders/INBOX/mails/trash")
+                    .asTestUser()
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""{"mailIds":["99999"]}"""),
             ).andExpect(status().isNotFound())

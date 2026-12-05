@@ -3,20 +3,14 @@ package com.example.yagimail.gateways
 import com.example.yagimail.domain.gateway.FolderGateway
 import com.example.yagimail.domain.model.Folder
 import com.example.yagimail.domain.model.FolderType
-import jakarta.mail.Session
+import com.example.yagimail.domain.model.Mailbox
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
-import java.util.Properties
 import jakarta.mail.Folder as MailFolder
 
 @Component
 class ImapFolderGateway(
-    @Value($$"${mail.imap.host}") private val host: String,
-    @Value($$"${mail.imap.port}") private val port: Int,
-    @Value($$"${mail.imap.username}") private val username: String,
-    @Value($$"${mail.imap.password}") private val password: String,
-    @Value($$"${mail.imap.protocol}") private val protocol: String,
+    private val sessionFactory: MailSessionFactory,
 ) : FolderGateway {
     private val logger = LoggerFactory.getLogger(ImapFolderGateway::class.java)
 
@@ -24,92 +18,72 @@ class ImapFolderGateway(
     // Gmail, Yahoo Mail, Outlook 等の主要プロバイダーの標準フォルダ名に対応
     private val systemFolderMap =
         mapOf(
-            "inbox" to Pair("INBOX", "受信トレイ"),
-            "sent" to Pair("SENT", "送信済み"),
-            "sent mail" to Pair("SENT", "送信済み"),
-            "sent items" to Pair("SENT", "送信済み"),
-            "[gmail]/sent mail" to Pair("SENT", "送信済み"),
-            "drafts" to Pair("DRAFT", "下書き"),
-            "draft" to Pair("DRAFT", "下書き"),
-            "[gmail]/drafts" to Pair("DRAFT", "下書き"),
-            "trash" to Pair("TRASH", "ゴミ箱"),
-            "deleted" to Pair("TRASH", "ゴミ箱"),
-            "deleted items" to Pair("TRASH", "ゴミ箱"),
-            "deleted messages" to Pair("TRASH", "ゴミ箱"),
-            "[gmail]/trash" to Pair("TRASH", "ゴミ箱"),
-            "spam" to Pair("SPAM", "スパム"),
-            "junk" to Pair("SPAM", "スパム"),
-            "junk e-mail" to Pair("SPAM", "スパム"),
-            "junk mail" to Pair("SPAM", "スパム"),
-            "bulk mail" to Pair("SPAM", "スパム"),
-            "[gmail]/spam" to Pair("SPAM", "スパム"),
-            "archive" to Pair("ARCHIVE", "アーカイブ"),
-            "[gmail]/all mail" to Pair("ARCHIVE", "アーカイブ"),
+            "inbox" to SystemFolder.INBOX,
+            "sent" to SystemFolder.SENT,
+            "sent mail" to SystemFolder.SENT,
+            "sent items" to SystemFolder.SENT,
+            "[gmail]/sent mail" to SystemFolder.SENT,
+            "drafts" to SystemFolder.DRAFT,
+            "draft" to SystemFolder.DRAFT,
+            "[gmail]/drafts" to SystemFolder.DRAFT,
+            "trash" to SystemFolder.TRASH,
+            "deleted" to SystemFolder.TRASH,
+            "deleted items" to SystemFolder.TRASH,
+            "deleted messages" to SystemFolder.TRASH,
+            "[gmail]/trash" to SystemFolder.TRASH,
+            "spam" to SystemFolder.SPAM,
+            "junk" to SystemFolder.SPAM,
+            "junk e-mail" to SystemFolder.SPAM,
+            "junk mail" to SystemFolder.SPAM,
+            "bulk mail" to SystemFolder.SPAM,
+            "[gmail]/spam" to SystemFolder.SPAM,
+            "archive" to SystemFolder.ARCHIVE,
+            "[gmail]/all mail" to SystemFolder.ARCHIVE,
         )
 
-    // システムフォルダの表示順序
-    private val systemFolderOrder = listOf("INBOX", "SENT", "DRAFT", "TRASH", "SPAM", "ARCHIVE")
-
-    override fun getFolderList(): List<Folder> {
-        val properties =
-            Properties().apply {
-                put("mail.store.protocol", protocol)
-                put("mail.$protocol.host", host)
-                put("mail.$protocol.port", port.toString())
-                put("mail.$protocol.ssl.enable", "true")
-                put("mail.$protocol.ssl.trust", "*")
-            }
-
-        val session = Session.getInstance(properties)
-        val store = session.getStore(protocol)
-
-        return try {
-            store.connect(host, username, password)
-
-            val allFolders = store.defaultFolder.list("*")
-
-            val systemFolderMap = mutableMapOf<String, Folder>()
+    override fun getFolderList(mailbox: Mailbox): List<Folder> =
+        sessionFactory.connectImap(mailbox.imap).use { store ->
+            val systemFolders = mutableMapOf<SystemFolder, Folder>()
             val userFolders = mutableListOf<Folder>()
 
-            for (mailFolder in allFolders) {
+            for (mailFolder in store.defaultFolder.list("*")) {
                 // メッセージを保持できないフォルダ（サブフォルダコンテナ等）はスキップ
                 if (mailFolder.type and MailFolder.HOLDS_MESSAGES == 0) continue
 
-                val folderNameLower = mailFolder.fullName.lowercase()
-                val systemInfo = this.systemFolderMap[folderNameLower]
-                val type = if (systemInfo != null) FolderType.SYSTEM else FolderType.USER
-                val id = mailFolder.fullName
-                val name = systemInfo?.second ?: mailFolder.name
-
+                val systemFolder = detectSystemFolder(mailFolder.fullName, mailbox)
                 val (messagesTotal, messagesUnread) = getMessageCounts(mailFolder)
-
                 val folder =
                     Folder(
-                        id = id,
-                        name = name,
-                        type = type,
+                        id = mailFolder.fullName,
+                        name = systemFolder?.displayName ?: mailFolder.name,
+                        type = if (systemFolder != null) FolderType.SYSTEM else FolderType.USER,
                         messagesTotal = messagesTotal,
                         messagesUnread = messagesUnread,
                     )
 
-                if (type == FolderType.SYSTEM) {
+                if (systemFolder != null) {
                     // 同じカテゴリのシステムフォルダが複数存在する場合は最初に見つかったものを使う
-                    systemFolderMap.putIfAbsent(systemInfo!!.first, folder)
+                    systemFolders.putIfAbsent(systemFolder, folder)
                 } else {
                     userFolders.add(folder)
                 }
             }
 
-            store.close()
-
             // システムフォルダを定義済みの順序で並べ、続けてユーザーフォルダを追加
-            val sortedSystemFolders = systemFolderOrder.mapNotNull { systemFolderMap[it] }
-            sortedSystemFolders + userFolders
-        } catch (e: Exception) {
-            logger.error("フォルダ一覧取得中にエラーが発生しました: ${e.message}", e)
-            emptyList()
+            SystemFolder.entries.mapNotNull { systemFolders[it] } + userFolders
         }
-    }
+
+    // メールボックスに設定されたゴミ箱・送信済みフォルダーを優先し、
+    // それ以外は主要プロバイダーの英語名から判定する
+    private fun detectSystemFolder(
+        fullName: String,
+        mailbox: Mailbox,
+    ): SystemFolder? =
+        when (fullName) {
+            mailbox.trashFolder -> SystemFolder.TRASH
+            mailbox.sentFolder -> SystemFolder.SENT
+            else -> systemFolderMap[fullName.lowercase()]
+        }
 
     private fun getMessageCounts(folder: MailFolder): Pair<Int, Int> =
         try {
@@ -122,4 +96,16 @@ class ImapFolderGateway(
             logger.warn("フォルダ \"${folder.fullName}\" のメッセージ数取得に失敗しました: ${e.message}")
             Pair(0, 0)
         }
+
+    // 宣言順がフォルダ一覧での表示順
+    private enum class SystemFolder(
+        val displayName: String,
+    ) {
+        INBOX("受信トレイ"),
+        SENT("送信済み"),
+        DRAFT("下書き"),
+        TRASH("ゴミ箱"),
+        SPAM("スパム"),
+        ARCHIVE("アーカイブ"),
+    }
 }

@@ -1,0 +1,23 @@
+# Local development data store for the backend.
+#   docker compose up -d
+services:
+  postgres:
+    image: postgres:18.1-alpine
+    environment:
+      POSTGRES_DB: yagimail
+      POSTGRES_USER: yagimail
+      POSTGRES_PASSWORD: yagimail
+    ports:
+      # Bind to loopback only so the database is not exposed to the network
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # PostgreSQL 18+ images expect the volume at /var/lib/postgresql
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yagimail -d yagimail"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
