@@ -1,5 +1,10 @@
-# Local development data store for the backend.
+# PostgreSQL only, for local development (pnpm dev / ./gradlew bootRun):
 #   docker compose up -d
+#
+# The whole app with production builds of the frontend and the backend
+# (http://localhost:3000):
+#   cp .env.example .env   # then fill in the values
+#   docker compose --profile app up -d --build
 services:
   postgres:
     image: postgres:18.1-alpine
@@ -18,6 +23,44 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  backend:
+    profiles: [app]
+    build: ./backend
+    environment:
+      # Taken from .env. A variable missing there is not passed at all, so the
+      # backend's own default applies, or it fails to start if it is required
+      # (GOOGLE_CLIENT_ID, JWT_SECRET, CREDENTIALS_ENCRYPTION_KEY).
+      - GOOGLE_CLIENT_ID
+      - JWT_SECRET
+      - CREDENTIALS_ENCRYPTION_KEY
+      - JWT_EXPIRATION_SECONDS
+      - SIGNUP_ALLOWED_EMAILS
+      - MAIL_ALLOW_PRIVATE_HOSTS
+      - COOKIE_SECURE
+      - CORS_ALLOWED_ORIGINS
+      - DB_URL=jdbc:postgresql://postgres:5432/yagimail
+    # Not published: the browser reaches the API only through the frontend
+    expose:
+      - "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    profiles: [app]
+    build:
+      context: ./frontend
+      # Fixed into the image at build time: change them, then rebuild (--build)
+      args:
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        BACKEND_URL: http://backend:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
 
 volumes:
   postgres-data:

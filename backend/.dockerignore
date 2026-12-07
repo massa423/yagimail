@@ -1,0 +1,18 @@
+# Local secrets (the container gets its configuration from the environment)
+.env
+
+# Build output and caches on the host
+build
+.gradle
+.kotlin
+bin
+out
+
+# IDE
+.idea
+*.iml
+.vscode
+
+Dockerfile
+.dockerignore
+HELP.md

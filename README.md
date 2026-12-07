@@ -64,7 +64,7 @@ per user; the UI currently uses one (the mailbox registered at signup).
 - Node.js 24+
 - pnpm 10
 - JDK 17+
-- Docker or Podman (for PostgreSQL and the backend tests)
+- Docker or Podman (for PostgreSQL, the backend tests and the app images)
 - An IMAP/SMTP account (for Gmail, enable 2-Step Verification and create an [app password](https://support.google.com/accounts/answer/185833))
 - A Google OAuth 2.0 **Web application** client ID with `http://localhost:3000` added to the authorized JavaScript origins
 
@@ -93,6 +93,7 @@ The backend reads its configuration from environment variables (`src/main/resour
 | `DB_PASSWORD`                | No       | `yagimail`                                  | PostgreSQL password                                                           |
 | `MAIL_ALLOW_PRIVATE_HOSTS`   | No       | `false`                                     | Allow mail servers on loopback / private addresses (e.g. a local test server) |
 | `COOKIE_SECURE`              | No       | `false`                                     | Add the `Secure` attribute to cookies. Set to `true` when serving over HTTPS  |
+| `CORS_ALLOWED_ORIGINS`       | No       | `http://localhost:3000`                     | Comma-separated origins the frontend is served on (see below)                 |
 
 Generate the two keys **once** and keep them (e.g. in a `.env` file that is not committed).
 Changing `JWT_SECRET` signs everyone out; changing `CREDENTIALS_ENCRYPTION_KEY` makes the stored passwords
@@ -128,7 +129,39 @@ pnpm dev
 
 The app runs on http://localhost:3000. See [frontend/README.md](frontend/README.md) for details.
 
-> The backend's CORS settings and the Next.js rewrites assume `http://localhost:3000` and `http://localhost:8080`.
+> The Next.js rewrites send browser requests to `BACKEND_URL` (default `http://localhost:8080`) with the browser's
+> `Origin` header, so the backend's CORS check applies to them: it rejects requests from origins that are not in
+> `CORS_ALLOWED_ORIGINS` (default `http://localhost:3000`) with `403`.
+
+## Running with Docker Compose
+
+`compose.yaml` can also run the whole app from production builds of the frontend and the backend
+(`frontend/Dockerfile`, `backend/Dockerfile`). These services are in the `app` profile, so a plain
+`docker compose up -d` still starts only PostgreSQL for development.
+
+```bash
+cp .env.example .env   # set GOOGLE_CLIENT_ID, JWT_SECRET, CREDENTIALS_ENCRYPTION_KEY and SIGNUP_ALLOWED_EMAILS
+docker compose --profile app up -d --build
+```
+
+Open http://localhost:3000. Stop it with `docker compose --profile app down` (without `--profile app`, `down`
+stops only PostgreSQL and leaves the app running).
+
+- `.env` (not committed) holds the backend variables listed above. `GOOGLE_CLIENT_ID` is also passed to the
+  frontend build as `NEXT_PUBLIC_GOOGLE_CLIENT_ID`. Variables missing from `.env` are not passed to the backend, so
+  its defaults apply (it does not start without the required ones). `DB_URL` points to the `postgres` service.
+- The frontend is published on port 3000 (the same port as `pnpm dev`, so stop that first). The backend is not
+  published: only the frontend container reaches it (`http://backend:8080`). PostgreSQL is the same service as in
+  development: published on 127.0.0.1:5432, with the same `postgres-data` volume.
+- The client ID and `BACKEND_URL` are fixed into the frontend image when it is built. After changing
+  `GOOGLE_CLIENT_ID`, rebuild with `--build`.
+- The image builds do not run the tests (CI does).
+- To serve the app on any origin other than `http://localhost:3000` (another host or port, or HTTPS):
+  - Set `CORS_ALLOWED_ORIGINS` in `.env` to that origin (e.g. `https://mail.example.com`; comma-separated for
+    several). The frontend forwards the browser's `Origin` header to the backend, which otherwise rejects sign-in and
+    signup with `403`.
+  - Add it to the authorized JavaScript origins of the Google OAuth client.
+  - Set `COOKIE_SECURE=true` when serving over HTTPS.
 
 ## API Endpoints
 
@@ -156,6 +189,7 @@ See [docs/openapi.yaml](docs/openapi.yaml) for the full API specification.
 ```
 yagimail/
 ├── frontend/                 # Next.js web application
+│   ├── Dockerfile            # Production image (standalone output)
 │   └── src/
 │       ├── app/              # Pages (App Router): login, signup, sp/ (mobile UI)
 │       ├── components/       # Shared UI components
@@ -167,6 +201,7 @@ yagimail/
 │       ├── utils/            # Utility functions
 │       └── middleware.ts     # Auth redirect
 ├── backend/                  # Spring Boot API
+│   ├── Dockerfile            # Production image
 │   └── src/main/kotlin/com/example/yagimail/
 │       ├── config/           # Spring Security / CORS
 │       ├── security/         # JWT issuing / cookie filter, cookies, password encryption
@@ -174,7 +209,8 @@ yagimail/
 │       ├── usecase/          # Application logic
 │       ├── domain/           # Models and gateway / repository interfaces
 │       └── gateways/         # IMAP / SMTP and PostgreSQL implementations
-├── compose.yaml              # PostgreSQL for local development
+├── compose.yaml              # PostgreSQL for local development; the whole app with --profile app
+├── .env.example              # Settings for the app in compose.yaml (copy to .env)
 ├── docs/                     # OpenAPI specification
 └── .github/workflows/        # CI
 ```

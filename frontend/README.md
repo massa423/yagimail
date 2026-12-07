@@ -22,14 +22,30 @@ account, the app asks for the mailbox's IMAP / SMTP settings on `/signup`.
 
 ### Environment Variables
 
-| Name                           | Required | Description                                                                                       |
-| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Yes      | Google OAuth 2.0 Web client ID. Must match the backend's `GOOGLE_CLIENT_ID`.                      |
-| `BACKEND_URL`                  | No       | Backend base URL for Server Actions and server-side fetches. Defaults to `http://localhost:8080`. |
+| Name                           | Required | Description                                                                                                     |
+| ------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Yes      | Google OAuth 2.0 Web client ID. Must match the backend's `GOOGLE_CLIENT_ID`. Inlined at build time.             |
+| `BACKEND_URL`                  | No       | Backend base URL for the rewrites, Server Actions and server-side fetches. Defaults to `http://localhost:8080`. |
 
-Browser-side requests to `/api/v1/*` and `/api/auth/*` are proxied by the rewrites in
-`next.config.ts`, which are hard-coded to `http://localhost:8080`. The rewrite timeout (`proxyTimeout`) is raised to
-120 seconds because signup waits for the backend to check the IMAP / SMTP connection.
+Browser-side requests to `/api/v1/*` and `/api/auth/*` are proxied by the rewrites in `next.config.ts` to
+`BACKEND_URL`. The rewrites are resolved when the app is built (`pnpm dev` / `pnpm build`), so a production build
+keeps the `BACKEND_URL` it was built with. The rewrite timeout (`proxyTimeout`) is raised to 120 seconds because
+signup waits for the backend to check the IMAP / SMTP connection.
+
+### Docker
+
+The `Dockerfile` builds a production image from the standalone output (`output: 'standalone'`, `node server.js`).
+Both variables above are build arguments, fixed into the image:
+
+```bash
+docker build \
+  --build-arg NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com \
+  --build-arg BACKEND_URL=http://backend:8080 \
+  -t yagimail-frontend .
+```
+
+To run the whole app, use `docker compose --profile app up -d --build` from the repository root (see the
+[root README](../README.md#running-with-docker-compose)).
 
 ## Scripts
 

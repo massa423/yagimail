@@ -1,0 +1,15 @@
+# Installed and built on the host (macOS native binaries, dev build output)
+node_modules
+.next
+out
+coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# Local env files must not end up in the image (next build would read them)
+.env*
+
+Dockerfile
+.dockerignore
+.DS_Store
+*.log
