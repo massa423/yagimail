@@ -8,7 +8,7 @@ Yagimail is a mobile-first web email client. It is a monorepo with separate fron
 
 - **frontend/**: Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS v4
 - **backend/**: Spring Boot 4 + Kotlin REST API. Stores users and their mailboxes (IMAP/SMTP settings) in PostgreSQL and talks to each mailbox's mail servers
-- **compose.yaml**: PostgreSQL for local development (`docker compose up -d`)
+- **compose.yaml**: PostgreSQL for local development (`docker compose up -d`). With `--profile app` it also builds and runs the production images of both apps (`frontend/Dockerfile`, `backend/Dockerfile`) on http://localhost:3000, configured by a root `.env` (`.env.example`)
 - **docs/openapi.yaml**: API specification — keep it in sync when changing backend endpoints
 
 See `README.md` for setup and the full list of environment variables.
@@ -57,7 +57,7 @@ cd backend
 2. The backend verifies the token (`VerifyGoogleTokenUseCase`, `LoginUseCase`). For a registered user it sets the `auth_token` cookie (HS256 JWT, `typ=access`, sub = user UUID). For an unregistered one it sets a 15-minute `signup_token` (`typ=signup`) and the frontend goes to `/signup`; `SIGNUP_ALLOWED_EMAILS` limits who may sign up. Tokens are issued and parsed by `security/JwtTokenService`, cookies are built by `security/AuthCookies` (HttpOnly, SameSite=Strict).
 3. `/signup` posts the first mailbox's settings to `POST /api/auth/signup` (`SignUpUseCase`): it checks the IMAP/SMTP connection, then creates the user and mailbox in one transaction and sets `auth_token`.
 4. `JwtCookieFilter` authenticates `/api/v1/**` requests from `auth_token` (principal name = user ID; `Principal.userId()` in controllers). Unauthenticated requests get `401`. `frontend/src/middleware.ts` redirects to `/login` when the cookie is missing (and gates `/signup` on `signup_token`).
-5. Browser-side queries go through the rewrites in `frontend/next.config.ts` (`/api/v1/*`, `/api/auth/*` → `http://localhost:8080`) using `lib/client-fetch.ts`. Mutations are Server Actions in `features/*/actions/` that call `BACKEND_URL` via `lib/server-fetch.ts`, forwarding the cookie. Both send the user to `/login` on `401`. Login and signup are browser fetches (the backend sets cookies with `Set-Cookie`, which a Server Action would not pass on).
+5. Browser-side queries go through the rewrites in `frontend/next.config.ts` (`/api/v1/*`, `/api/auth/*` → `BACKEND_URL`, default `http://localhost:8080`; resolved at build time, so the Docker image takes it as a build arg) using `lib/client-fetch.ts`. Mutations are Server Actions in `features/*/actions/` that call `BACKEND_URL` via `lib/server-fetch.ts`, forwarding the cookie. Both send the user to `/login` on `401`. Login and signup are browser fetches (the backend sets cookies with `Set-Cookie`, which a Server Action would not pass on).
 
 ### Frontend Code Organization (Bulletproof React)
 
@@ -101,7 +101,7 @@ frontend/src/
 Package `com.example.yagimail` (`backend/src/main/kotlin/com/example/yagimail/`) uses a layered / clean-architecture style:
 
 ```
-config/          # SecurityConfig (stateless, 401 entry point, CORS for http://localhost:3000)
+config/          # SecurityConfig (stateless, 401 entry point, CORS for CORS_ALLOWED_ORIGINS, default http://localhost:3000; the frontend rewrites forward the browser's Origin, so it must list the origin the frontend is served on)
 security/        # JwtTokenService, JwtCookieFilter, AuthCookies, CredentialCipher (AES-GCM for stored passwords)
 controller/      # REST controllers + request/response DTOs (auth/ for login/signup/logout), ApiExceptionHandler
 usecase/         # One class per use case, with an execute() method; MailboxResolver for ownership checks

@@ -2,6 +2,7 @@ package com.example.yagimail.config
 
 import com.example.yagimail.security.JwtCookieFilter
 import com.example.yagimail.security.JwtTokenService
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
@@ -17,7 +18,26 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 @Configuration
 class SecurityConfig(
     private val jwtTokenService: JwtTokenService,
+    @Value("\${yagimail.cors.allowed-origins}") corsAllowedOrigins: String,
 ) {
+    // フロントエンドの rewrites はブラウザの Origin ヘッダーをそのまま転送するので、
+    // フロントエンドを公開する origin を許可しないとログインなどの POST が 403 になる
+    private val corsConfiguration =
+        CorsConfiguration().apply {
+            allowedOrigins =
+                corsAllowedOrigins
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+            allowedHeaders = listOf("*")
+            allowCredentials = true
+            // 設定ミスはリクエストごとの 403 / 500 ではなく起動時のエラーにする
+            require(!allowedOrigins.isNullOrEmpty()) { "yagimail.cors.allowed-origins must list at least one origin" }
+            // allowCredentials と "*" は併用できない
+            validateAllowCredentials()
+        }
+
     @Bean
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
         http
@@ -41,16 +61,8 @@ class SecurityConfig(
     }
 
     @Bean
-    fun corsConfigurationSource(): CorsConfigurationSource {
-        val config =
-            CorsConfiguration().apply {
-                allowedOrigins = listOf("http://localhost:3000")
-                allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                allowedHeaders = listOf("*")
-                allowCredentials = true
-            }
-        return UrlBasedCorsConfigurationSource().apply {
-            registerCorsConfiguration("/**", config)
+    fun corsConfigurationSource(): CorsConfigurationSource =
+        UrlBasedCorsConfigurationSource().apply {
+            registerCorsConfiguration("/**", corsConfiguration)
         }
-    }
 }
