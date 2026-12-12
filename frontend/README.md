@@ -45,7 +45,7 @@ docker build \
 ```
 
 To run the whole app, use `docker compose --profile app up -d --build` from the repository root (see the
-[root README](../README.md#running-with-docker-compose)).
+[root README](../README.md#quick-start)).
 
 ## Scripts
 

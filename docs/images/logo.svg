@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 184 184" width="184" height="184">
+  <title>Yagimail</title>
+  <defs>
+    <clipPath id="yagimail-bg">
+      <rect x="8" y="8" width="184" height="184" rx="48"/>
+    </clipPath>
+  </defs>
+  <!-- Background and long shadow -->
+  <rect x="8" y="8" width="184" height="184" rx="48" fill="#7C6CF2"/>
+  <polygon clip-path="url(#yagimail-bg)" points="132.5,85.5 67.5,150.5 287.5,370.5 352.5,305.5" fill="#0A0E28" fill-opacity="0.22"/>
+  <!-- Horns -->
+  <g stroke="#F6C77A" stroke-width="16" stroke-linecap="round" fill="none">
+    <path d="M84 86 C 80 64, 68 52, 52 50"/>
+    <path d="M116 86 C 120 64, 132 52, 148 50"/>
+  </g>
+  <!-- Ears, head and beard -->
+  <g fill="#fff">
+    <ellipse cx="52" cy="110" rx="19" ry="10" transform="rotate(20 52 110)"/>
+    <ellipse cx="148" cy="110" rx="19" ry="10" transform="rotate(-20 148 110)"/>
+    <path d="M100 80 C 130 80, 144 98, 144 120 C 144 146, 126 162, 100 162 C 74 162, 56 146, 56 120 C 56 98, 70 80, 100 80 Z"/>
+    <path d="M90 156 Q100 186 110 156 Z"/>
+  </g>
+  <!-- Face -->
+  <circle cx="82" cy="120" r="6.5" fill="#26232F"/>
+  <circle cx="118" cy="120" r="6.5" fill="#26232F"/>
+  <ellipse cx="72" cy="134" rx="7" ry="4.5" fill="#FF9DA7"/>
+  <ellipse cx="128" cy="134" rx="7" ry="4.5" fill="#FF9DA7"/>
+  <path d="M94 134 Q97 139 100 134 Q103 139 106 134" fill="none" stroke="#26232F" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
