@@ -28,4 +28,6 @@ export const queryKeys = {
     ['mailbox', mailboxId, 'mail-list-snapshot', folderId, { limit }] as const,
   mailDetail: (mailboxId: string, folderId: string, mailId: string) =>
     ['mailbox', mailboxId, 'folders', folderId, 'mails', mailId] as const,
+  mailSearch: (mailboxId: string, query: string) =>
+    ['mailbox', mailboxId, 'search', { query }] as const,
 };

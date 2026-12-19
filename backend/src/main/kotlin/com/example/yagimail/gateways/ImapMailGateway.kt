@@ -4,6 +4,7 @@ import com.example.yagimail.domain.gateway.MailGateway
 import com.example.yagimail.domain.model.MailDetail
 import com.example.yagimail.domain.model.MailItem
 import com.example.yagimail.domain.model.Mailbox
+import com.example.yagimail.domain.model.formatReceivedDate
 import jakarta.mail.FetchProfile
 import jakarta.mail.Flags
 import jakarta.mail.Folder
@@ -18,8 +19,6 @@ import jakarta.mail.internet.MimeUtility
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.io.InputStream
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Properties
 
@@ -28,9 +27,6 @@ class ImapMailGateway(
     private val sessionFactory: MailSessionFactory,
 ) : MailGateway {
     private val logger = LoggerFactory.getLogger(ImapMailGateway::class.java)
-
-    // DateTimeFormatter はスレッドセーフ (SimpleDateFormat と違い Bean で共有してよい)
-    private val dateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm").withZone(ZoneId.systemDefault())
 
     /** フォルダーを開いて処理し、必ず閉じる。 */
     private fun <T> withFolder(
@@ -173,7 +169,7 @@ class ImapMailGateway(
         return (folder as? UIDFolder)?.getMessageByUID(uid)
     }
 
-    private fun formatDate(date: Date?): String = date?.let { dateFormatter.format(it.toInstant()) } ?: ""
+    private fun formatDate(date: Date?): String = formatReceivedDate(date?.toInstant())
 
     private fun convertToMailDetail(
         message: Message,
@@ -251,32 +247,5 @@ class ImapMailGateway(
             isRead = flags.contains(Flags.Flag.SEEN),
             senderIcon = "user",
         )
-    }
-
-    private fun decodeSubject(message: Message): String {
-        val rawSubject = message.subject ?: "(No Subject)"
-        return try {
-            MimeUtility.decodeText(rawSubject)
-        } catch (e: Exception) {
-            rawSubject
-        }
-    }
-
-    private fun extractDisplayName(from: String): String {
-        // MIMEエンコードされた文字列をデコード
-        val decoded =
-            try {
-                MimeUtility.decodeText(from)
-            } catch (e: Exception) {
-                from
-            }
-
-        // "Display Name <email@example.com>" の形式から Display Name を抽出
-        val regex = Regex("^(.+?)\\s*<.+>$")
-        return regex
-            .find(decoded)
-            ?.groupValues
-            ?.get(1)
-            ?.trim() ?: decoded
     }
 }

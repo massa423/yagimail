@@ -30,3 +30,21 @@ export type MailDetail = {
   bodyText: string | null;
   bodyHtml: string | null;
 };
+
+// A mail found by search, with the folder it is in (needed to open it)
+export type MailSearchHit = MailItem & {
+  folderId: string;
+};
+
+export type MailSearchResult = {
+  // Newest first
+  mails: MailSearchHit[];
+  // More mails matched than the limit
+  hasMore: boolean;
+  // When the backend last finished syncing its search index with the mail
+  // server. null until the first sync finishes: until then only some mails
+  // can be found
+  syncedAt: string | null;
+  // The backend is syncing the index now; the results may change when it ends
+  syncing: boolean;
+};

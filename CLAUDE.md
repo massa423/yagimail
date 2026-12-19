@@ -69,7 +69,7 @@ frontend/src/
 │   ├── login/              # Google Sign-In page
 │   ├── signup/             # Mailbox setup for a new account
 │   ├── sp/                 # Mobile-specific pages; /sp redirects to the first mailbox
-│   │   └── mailboxes/[mailboxId]/  # folder list, folder/[folderName]/ mail list, .../mail/[emailId]/ detail, settings/
+│   │   └── mailboxes/[mailboxId]/  # folder list, folder/[folderName]/ mail list, .../mail/[emailId]/ detail, search/, settings/
 │   └── globals.css         # Global styles
 ├── components/             # Shared/reusable components
 │   ├── ui/                 # UI components (shadcn/ui, header, navigation, icons)
@@ -77,7 +77,8 @@ frontend/src/
 ├── features/               # Feature-based modules
 │   ├── emails/             # actions/ (Server Actions), api/, components/, hooks/, schemas/, utils/
 │   ├── folders/            # api/, components/, hooks/
-│   └── mailboxes/          # Mailbox settings form, signup API, update action, presets
+│   ├── mailboxes/          # Mailbox settings form, signup API, update action, presets
+│   └── search/             # Mail search: api/, components/, hooks/
 ├── hooks/                  # Shared custom hooks
 ├── contexts/               # React contexts (auth)
 ├── types/                  # TypeScript type definitions
@@ -117,6 +118,7 @@ gateways/        # Implementations: Imap*/Smtp* gateways via MailSessionFactory,
 - All mail server connections go through `MailSessionFactory` (TLS verification, timeouts, `MailHostPolicy` rejecting private hosts). Connection failures are `MailConnectionException` (→ 422 with target/reason); other `MessagingException`s → 502 (`ApiExceptionHandler`).
 - Mail IDs are IMAP UIDs; folder IDs are IMAP `fullName`s; mailbox and user IDs are UUIDs.
 - Each IMAP folder-list fetch is saved per mailbox (`folder_list_snapshots`), and each first page (`offset=0`) of a folder's mail list per mailbox and folder (`mail_list_snapshots`). `GET .../folders?cached=true` and `GET .../mails?cached=true` return them without IMAP (`204` if none yet); the frontend shows them as `placeholderData` until the live list arrives, and the folder page disables mail actions meanwhile. `UpdateMailboxUseCase` deletes both.
+- Mail search (`GET .../mails/search`, `SearchMailsUseCase`) never contacts IMAP: it reads `mail_index` (headers, read / star state and an NFKC-normalized lowercase `search_text` per mail; bodies are not indexed) with `LIKE '%term%'` per word. `MailIndexSyncLauncher` starts `SyncMailIndexUseCase` in the background (one per mailbox, at most once a minute) when a search finds the index stale; the sync reads IMAP through `MailIndexSource` (read-only) and fetches only the difference (new UIDs' headers, removed UIDs, changed flags; a folder whose UIDVALIDITY changed is rebuilt). Use cases that change mail on IMAP (read, star, trash, opening a mail) update `mail_index` too, best effort; `UpdateMailboxUseCase` deletes it.
 - Controller tests use `@WebMvcTest` + `@MockitoBean` and `.asTestUser()` (`TestFixtures.kt`) to set the principal. Integration tests use `@Import(TestcontainersConfiguration::class)`. Test method names are written in Japanese with backticks.
 
 ### Frontend Stack

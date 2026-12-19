@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { ComposeMailModal } from '@/features/emails';
 import { useState } from 'react';
 import { useParams, usePathname, useRouter } from 'next/navigation';
-import { mailboxRoute, settingsRoute } from '@/utils/navigation';
+import { mailboxRoute, searchRoute, settingsRoute } from '@/utils/navigation';
 
 type NavItem = {
   id: string;
@@ -28,7 +28,11 @@ export default function BottomNavigation() {
   // Rendered outside a mailbox too (e.g. loading screens), where there is no mailboxId
   const { mailboxId } = useParams<{ mailboxId?: string }>();
   const pathname = usePathname();
-  const activeNavItem = pathname.endsWith('/settings') ? 'settings' : 'home';
+  const activeNavItem = pathname.endsWith('/settings')
+    ? 'settings'
+    : pathname.endsWith('/search')
+      ? 'search'
+      : 'home';
   const [composeOpen, setComposeOpen] = useState(false);
   const router = useRouter();
 
@@ -39,6 +43,9 @@ export default function BottomNavigation() {
     }
     if (itemId === 'home') {
       router.push(mailboxId ? mailboxRoute(mailboxId) : '/sp');
+    }
+    if (itemId === 'search' && mailboxId) {
+      router.push(searchRoute(mailboxId));
     }
     if (itemId === 'settings' && mailboxId) {
       router.push(settingsRoute(mailboxId));
@@ -51,7 +58,7 @@ export default function BottomNavigation() {
         {navItems.map((item) => {
           const IconComponent = item.icon;
           const isActive = activeNavItem === item.id;
-          const needsMailbox = item.id === 'compose' || item.id === 'settings';
+          const needsMailbox = item.id !== 'home';
           return (
             <Button
               key={item.id}
