@@ -518,6 +518,65 @@ paths:
         "502":
           $ref: "#/components/responses/MailServerError"
 
+  /api/v1/mailboxes/{mailboxId}/mails/search:
+    get:
+      summary: Search mails in all folders
+      description: |
+        Returns the mails whose subject, sender (name and address) or
+        recipients (To / Cc) contain every whitespace-separated word of `q`,
+        newest first, across all folders. Matching is by substring and ignores
+        letter case and full-width / half-width differences (both sides are
+        NFKC-normalized). Mail bodies are not searched.
+
+        The search reads the backend's index of the mailbox and never contacts
+        the IMAP server, so it answers in milliseconds. The index is kept in
+        sync with the IMAP server in the background: a request starts a sync
+        when the last one is more than a minute old, and `syncing` is `true`
+        until it ends (poll to see its results). A sync fetches only what
+        changed: headers of new mails, removed mails, and read / star state.
+        The first sync of a mailbox fetches the headers of every mail, newest
+        first, so until it ends (`syncedAt` is `null`) only part of the mails
+        can be found. The index is dropped when the mailbox's settings change.
+
+        An empty `q` searches nothing and only returns the index state, which
+        also starts a sync if needed: call it when the search screen opens.
+      operationId: searchMails
+      tags:
+        - mails
+      parameters:
+        - $ref: "#/components/parameters/mailboxId"
+        - name: q
+          in: query
+          required: false
+          description: Words to search for, separated by whitespace (at most 200 characters)
+          schema:
+            type: string
+            default: ""
+            maxLength: 200
+          example: 請求書 2026
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of mails to return
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: Matching mails and the index state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MailSearchResponse"
+        "400":
+          description: "`limit` is outside 1–200, or `q` is longer than 200 characters"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/MailboxNotFound"
+
   /api/v1/mailboxes/{mailboxId}/mails/send:
     post:
       summary: Send a mail via SMTP
@@ -1037,6 +1096,48 @@ components:
           type: string
           description: Single character used as sender icon (first letter of display name)
           example: J
+
+    MailSearchHit:
+      description: A mail found by search, with the folder it is in
+      allOf:
+        - $ref: "#/components/schemas/MailItem"
+        - type: object
+          required:
+            - folderId
+          properties:
+            folderId:
+              type: string
+              description: Folder ID (IMAP full name) the mail is in; use it with `id` to open the mail
+              example: INBOX
+
+    MailSearchResponse:
+      type: object
+      required:
+        - mails
+        - hasMore
+        - syncedAt
+        - syncing
+      properties:
+        mails:
+          type: array
+          description: Matching mails, newest first. Read / star state is as of the last sync or change made through this API
+          items:
+            $ref: "#/components/schemas/MailSearchHit"
+        hasMore:
+          type: boolean
+          description: More mails matched than `limit`
+          example: false
+        syncedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the index last finished syncing every folder with the IMAP server. `null` until the first sync ends
+          example: "2026-12-16T13:43:39.507938Z"
+        syncing:
+          type: boolean
+          description: The index is being synced with the IMAP server now; the results may change when it ends
+          example: false
 
     MailDetail:
       type: object

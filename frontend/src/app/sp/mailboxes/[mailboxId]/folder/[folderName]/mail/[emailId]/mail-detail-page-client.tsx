@@ -15,12 +15,15 @@ type MailDetailPageClientProps = {
   mailboxId: string;
   folderId: string;
   emailId: string;
+  // Where the back button goes; the mail's folder if not given
+  backPath?: string;
 };
 
 export function MailDetailPageClient({
   mailboxId,
   folderId,
   emailId,
+  backPath = folderRoute(mailboxId, folderId),
 }: MailDetailPageClientProps) {
   const {
     data: email,
@@ -33,11 +36,7 @@ export function MailDetailPageClient({
   // Page for when there is no mail to show yet, keeping the way back
   const pageWithoutMail = (content: ReactNode) => (
     <div className="min-h-screen bg-background">
-      <Header
-        title=""
-        showBackButton={true}
-        backPath={folderRoute(mailboxId, folderId)}
-      />
+      <Header title="" showBackButton={true} backPath={backPath} />
       {content}
       <BottomNavigation />
       <div className="h-16"></div>
@@ -86,11 +85,7 @@ export function MailDetailPageClient({
 
   return (
     <div className="min-h-screen bg-background">
-      <Header
-        title={email.subject}
-        showBackButton={true}
-        backPath={folderRoute(mailboxId, folderId)}
-      />
+      <Header title={email.subject} showBackButton={true} backPath={backPath} />
 
       <MailDetailComponent
         email={email}
