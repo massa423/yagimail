@@ -26,17 +26,19 @@ data class MailSearchHitResponse(
 data class MailSearchResponse(
     val mails: List<MailSearchHitResponse>,
     val hasMore: Boolean,
-    /** 全フォルダーを最後に IMAP と同期し終えた日時。null ならまだで、一部のメールしか検索できない */
+    /** 最後に IMAP と同期し終えた日時。null ならまだで、一部のメールしか検索できない */
     val syncedAt: Instant?,
-    /** IMAP と同期中 */
+    /** IMAP と同期中 (このプロセスで) */
     val syncing: Boolean,
+    /** 直前の同期が失敗した。結果は syncedAt の時点のもの */
+    val syncFailed: Boolean,
 )
 
 @RestController
 class MailSearchController(
     private val searchMailsUseCase: SearchMailsUseCase,
 ) {
-    /** IMAP に接続せず、検索インデックスから探す。q が空なら探さずに同期の状態だけを返す。 */
+    /** IMAP に接続せず、検索インデックスから探す。q が空 (空白だけを含む) なら探さずに同期の状態だけを返す。 */
     @GetMapping("/api/v1/mailboxes/{mailboxId}/mails/search")
     fun search(
         principal: Principal,
@@ -68,6 +70,7 @@ class MailSearchController(
             hasMore = hasMore,
             syncedAt = syncedAt,
             syncing = syncing,
+            syncFailed = syncFailed,
         )
 
     private companion object {

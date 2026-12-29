@@ -1,21 +1,18 @@
+import { Suspense } from 'react';
 import { SearchPageClient } from './search-page-client';
 
 type SearchPageProps = {
   params: Promise<{ mailboxId: string }>;
-  searchParams: Promise<{ q?: string | string[] }>;
 };
 
-export default async function SearchPage({
-  params,
-  searchParams,
-}: SearchPageProps) {
+export default async function SearchPage({ params }: SearchPageProps) {
   const { mailboxId } = await params;
-  const { q } = await searchParams;
 
+  // The client reads the query from the URL (useSearchParams), which needs a
+  // Suspense boundary
   return (
-    <SearchPageClient
-      mailboxId={mailboxId}
-      initialQuery={typeof q === 'string' ? q : ''}
-    />
+    <Suspense>
+      <SearchPageClient mailboxId={mailboxId} />
+    </Suspense>
   );
 }

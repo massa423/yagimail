@@ -28,6 +28,10 @@ export const queryKeys = {
     ['mailbox', mailboxId, 'mail-list-snapshot', folderId, { limit }] as const,
   mailDetail: (mailboxId: string, folderId: string, mailId: string) =>
     ['mailbox', mailboxId, 'folders', folderId, 'mails', mailId] as const,
-  mailSearch: (mailboxId: string, query: string) =>
-    ['mailbox', mailboxId, 'search', { query }] as const,
+  // Not under folders(mailboxId): mail mutations don't touch the search
+  // results, which are refetched whenever the search page opens instead
+  mailSearches: (mailboxId: string) =>
+    ['mailbox', mailboxId, 'search'] as const,
+  mailSearch: (mailboxId: string, query: string, limit: number) =>
+    ['mailbox', mailboxId, 'search', { query, limit }] as const,
 };

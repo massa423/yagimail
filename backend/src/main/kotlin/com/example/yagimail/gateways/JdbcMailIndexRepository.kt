@@ -1,8 +1,10 @@
 package com.example.yagimail.gateways
 
 import com.example.yagimail.domain.gateway.MailIndexRepository
+import com.example.yagimail.domain.model.IndexedFolder
 import com.example.yagimail.domain.model.IndexedMail
 import com.example.yagimail.domain.model.MailFlags
+import com.example.yagimail.domain.model.MailFlagsChange
 import com.example.yagimail.domain.model.MailItem
 import com.example.yagimail.domain.model.MailSearchHit
 import com.example.yagimail.domain.model.SearchText
@@ -11,6 +13,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
+import java.sql.Types
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -18,8 +21,9 @@ import java.util.UUID
 
 /**
  * 検索は search_text への部分一致 (LIKE '%語%') で、メールボックスの行を新しい順にたどる。
- * 1 メールボックス 10 万通で、どれにも一致しない語で全行を調べても API 全体で 30 ms ほど (MailIndexIntegrationTest)。
- * 日本語の 2 文字の語はトライグラムを作れないので、pg_trgm のインデックスは使っていない。
+ * 1 メールボックス 10 万通で、どれにも一致しない語で全行を調べても、手元の計測では API 全体で数十 ms
+ * (MailIndexIntegrationTest は中央値が 500 ms 未満であることを確かめ、実測を出力する)。
+ * 3 文字未満の語 (日本語では「請求」のような 2 文字の語がよくある) はトライグラムで絞り込めないので、pg_trgm のインデックスは使っていない。
  */
 @Repository
 class JdbcMailIndexRepository(
@@ -40,7 +44,7 @@ class JdbcMailIndexRepository(
                     SELECT folder_id, uid, subject, from_name, received_at, is_read, is_starred
                     FROM mail_index
                     WHERE mailbox_id = :mailboxId $conditions
-                    ORDER BY received_at DESC, uid DESC
+                    ORDER BY received_at DESC NULLS LAST, uid DESC
                     LIMIT :limit
                     """.trimIndent(),
                 ).param("mailboxId", mailboxId)
@@ -53,9 +57,10 @@ class JdbcMailIndexRepository(
                     mail =
                         MailItem(
                             id = rs.getLong("uid").toString(),
-                            displayName = rs.getString("from_name"),
-                            subject = rs.getString("subject"),
-                            receivedDate = formatReceivedDate(rs.getObject("received_at", OffsetDateTime::class.java).toInstant()),
+                            // 件名・差出人のないメールは空で保存している。表示は一覧と同じにする
+                            displayName = rs.getString("from_name").ifEmpty { UNKNOWN_SENDER },
+                            subject = rs.getString("subject").ifEmpty { NO_SUBJECT },
+                            receivedDate = formatReceivedDate(rs.getObject("received_at", OffsetDateTime::class.java)?.toInstant()),
                             isStarred = rs.getBoolean("is_starred"),
                             isRead = rs.getBoolean("is_read"),
                             senderIcon = "user",
@@ -87,11 +92,11 @@ class JdbcMailIndexRepository(
             .update()
     }
 
-    override fun findFolders(mailboxId: UUID): Map<String, Long> =
+    override fun findFolders(mailboxId: UUID): Map<String, IndexedFolder> =
         jdbcClient
-            .sql("SELECT folder_id, uid_validity FROM mail_index_folders WHERE mailbox_id = :mailboxId")
+            .sql("SELECT folder_id, uid_validity, is_complete FROM mail_index_folders WHERE mailbox_id = :mailboxId")
             .param("mailboxId", mailboxId)
-            .query { rs, _ -> rs.getString("folder_id") to rs.getLong("uid_validity") }
+            .query { rs, _ -> rs.getString("folder_id") to IndexedFolder(rs.getLong("uid_validity"), rs.getBoolean("is_complete")) }
             .list()
             .toMap()
 
@@ -109,12 +114,23 @@ class JdbcMailIndexRepository(
         jdbcClient
             .sql(
                 """
-                INSERT INTO mail_index_folders (mailbox_id, folder_id, uid_validity) VALUES (:mailboxId, :folderId, :uidValidity)
-                ON CONFLICT (mailbox_id, folder_id) DO UPDATE SET uid_validity = EXCLUDED.uid_validity
+                INSERT INTO mail_index_folders (mailbox_id, folder_id, uid_validity, is_complete) VALUES (:mailboxId, :folderId, :uidValidity, false)
+                ON CONFLICT (mailbox_id, folder_id) DO UPDATE SET uid_validity = EXCLUDED.uid_validity, is_complete = false
                 """.trimIndent(),
             ).param("mailboxId", mailboxId)
             .param("folderId", folderId)
             .param("uidValidity", uidValidity)
+            .update()
+    }
+
+    override fun markFolderComplete(
+        mailboxId: UUID,
+        folderId: String,
+    ) {
+        jdbcClient
+            .sql("UPDATE mail_index_folders SET is_complete = true WHERE mailbox_id = :mailboxId AND folder_id = :folderId")
+            .param("mailboxId", mailboxId)
+            .param("folderId", folderId)
             .update()
     }
 
@@ -169,8 +185,11 @@ class JdbcMailIndexRepository(
                         .addValue("uid", mail.uid)
                         .addValue("subject", mail.subject.withoutNul())
                         .addValue("fromName", mail.fromName.withoutNul())
-                        .addValue("receivedAt", OffsetDateTime.ofInstant(mail.receivedAt, ZoneOffset.UTC))
-                        .addValue("isRead", mail.flags.isRead)
+                        .addValue(
+                            "receivedAt",
+                            mail.receivedAt?.let { OffsetDateTime.ofInstant(it, ZoneOffset.UTC) },
+                            Types.TIMESTAMP_WITH_TIMEZONE,
+                        ).addValue("isRead", mail.flags.isRead)
                         .addValue("isStarred", mail.flags.isStarred)
                         .addValue("searchText", searchTextOf(mail))
                 }.toTypedArray(),
@@ -180,22 +199,25 @@ class JdbcMailIndexRepository(
     override fun updateFlags(
         mailboxId: UUID,
         folderId: String,
-        flags: Map<Long, MailFlags>,
+        changes: Map<Long, MailFlagsChange>,
     ) {
-        if (flags.isEmpty()) return
+        if (changes.isEmpty()) return
         namedJdbc.batchUpdate(
             """
             UPDATE mail_index SET is_read = :isRead, is_starred = :isStarred
             WHERE mailbox_id = :mailboxId AND folder_id = :folderId AND uid = :uid
+              AND is_read = :wasRead AND is_starred = :wasStarred
             """.trimIndent(),
-            flags
-                .map { (uid, flag) ->
+            changes
+                .map { (uid, change) ->
                     MapSqlParameterSource()
                         .addValue("mailboxId", mailboxId)
                         .addValue("folderId", folderId)
                         .addValue("uid", uid)
-                        .addValue("isRead", flag.isRead)
-                        .addValue("isStarred", flag.isStarred)
+                        .addValue("isRead", change.to.isRead)
+                        .addValue("isStarred", change.to.isStarred)
+                        .addValue("wasRead", change.from.isRead)
+                        .addValue("wasStarred", change.from.isStarred)
                 }.toTypedArray(),
         )
     }
@@ -253,9 +275,9 @@ class JdbcMailIndexRepository(
         }
     }
 
-    // 件名・差出人・宛先。区切りの改行は、検索語 (空白を含まない) がまたいで一致しないようにするため
+    // 件名・差出人・宛先。区切りの改行は、検索語 (空白を含まない) がまたいで一致しないようにするため。NUL 文字は normalize が取り除く
     private fun searchTextOf(mail: IndexedMail): String =
-        SearchText.normalize((listOf(mail.subject, mail.fromName, mail.fromAddress) + mail.recipients).joinToString("\n")).withoutNul()
+        SearchText.normalize((listOf(mail.subject, mail.fromName, mail.fromAddress) + mail.recipients).joinToString("\n"))
 
     // PostgreSQL の TEXT は NUL 文字を保存できない (壊れたヘッダーに含まれることがある)
     private fun String.withoutNul(): String = replace("\u0000", "")

@@ -1,8 +1,9 @@
+import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import MailItem from '@/features/emails/components/mail-item';
 import { type MailSearchResult } from '@/types/mail';
-import { mailRoute, searchRoute } from '@/utils/navigation';
+import { mailRoute, searchRoute, settingsRoute } from '@/utils/navigation';
 
 type SearchResultsProps = {
   mailboxId: string;
@@ -22,11 +23,11 @@ export default function SearchResults({
 
   return (
     <div className="p-3 space-y-3">
-      <IndexStatus result={result} />
+      <IndexStatus mailboxId={mailboxId} result={result} />
 
       {query === '' ? (
         <p className="py-12 text-center text-sm text-muted-foreground">
-          Search subjects, senders and recipients in all folders.
+          Search subjects, senders and recipients in all your emails.
         </p>
       ) : mails.length === 0 ? (
         <p className="py-12 text-center text-sm text-muted-foreground">
@@ -64,9 +65,35 @@ export default function SearchResults({
 }
 
 // Search only sees what the backend has indexed from the mail server. Say so
-// while that is incomplete or being brought up to date
-function IndexStatus({ result }: { result: MailSearchResult }) {
-  const { syncedAt, syncing } = result;
+// while that is incomplete, being brought up to date, or failing to update
+function IndexStatus({
+  mailboxId,
+  result,
+}: {
+  mailboxId: string;
+  result: MailSearchResult;
+}) {
+  const { syncedAt, syncing, syncFailed } = result;
+  if (syncFailed && !syncing) {
+    return (
+      <StatusLine>
+        {/* One flex item, so the sentence and the link wrap as text */}
+        <span>
+          {syncedAt === null
+            ? 'Could not index your emails from the mail server, so some may be missing.'
+            : `Could not check the mail server for changes. Results are as of ${formatTime(syncedAt)}.`}{' '}
+          If this keeps happening,{' '}
+          <Link
+            href={settingsRoute(mailboxId)}
+            className="font-medium text-foreground underline"
+          >
+            check the mailbox settings
+          </Link>
+          .
+        </span>
+      </StatusLine>
+    );
+  }
   if (syncedAt === null && syncing) {
     return (
       <StatusLine spinning>
@@ -88,6 +115,13 @@ function IndexStatus({ result }: { result: MailSearchResult }) {
   return null;
 }
 
+// yyyy/MM/dd HH:mm in the browser's time zone, like the dates in mail lists
+function formatTime(iso: string): string {
+  const date = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function StatusLine({
   children,
   spinning = false,
@@ -98,7 +132,7 @@ function StatusLine({
   return (
     <p
       role="status"
-      className="flex items-center justify-center gap-2 text-xs text-muted-foreground"
+      className="flex items-center justify-center gap-2 text-center text-xs text-muted-foreground"
     >
       {spinning && <Loader2 className="size-3.5 animate-spin" />}
       {children}

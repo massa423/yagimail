@@ -42,9 +42,12 @@ export type MailSearchResult = {
   // More mails matched than the limit
   hasMore: boolean;
   // When the backend last finished syncing its search index with the mail
-  // server. null until the first sync finishes: until then only some mails
-  // can be found
+  // server (folders it could not open count if they were synced before). null
+  // until the first sync finishes: until then only some mails can be found
   syncedAt: string | null;
-  // The backend is syncing the index now; the results may change when it ends
+  // The backend is syncing the index now; the results fill in as it goes
   syncing: boolean;
+  // The backend's last sync failed (e.g. the mail server rejected the
+  // password), so the results are as of syncedAt
+  syncFailed: boolean;
 };

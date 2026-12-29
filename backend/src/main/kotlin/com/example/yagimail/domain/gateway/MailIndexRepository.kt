@@ -1,7 +1,9 @@
 package com.example.yagimail.domain.gateway
 
+import com.example.yagimail.domain.model.IndexedFolder
 import com.example.yagimail.domain.model.IndexedMail
 import com.example.yagimail.domain.model.MailFlags
+import com.example.yagimail.domain.model.MailFlagsChange
 import com.example.yagimail.domain.model.MailSearchHit
 import java.time.Instant
 import java.util.UUID
@@ -9,17 +11,21 @@ import java.util.UUID
 /**
  * メール検索のインデックス。メールボックスのフォルダーごとに、IMAP から取得したメールのヘッダーと既読・スターを保存する。
  *
- * IMAP に接続せずに検索するためのもので、内容は最後に同期した時点のもの。
+ * IMAP に接続せずに検索するためのもので、内容は最後の同期と、その後にこの API で行った操作 (既読・スター・ゴミ箱) を反映したもの。
  */
 interface MailIndexRepository {
+    /**
+     * [terms] をすべて含むメールを、新しい順 (受信日時の降順、日時のないものは最後、同じなら UID の降順) に最大 [limit] 件返す。
+     *
+     * [terms] は [com.example.yagimail.domain.model.SearchText.terms] で正規化したもので、空でないこと。
+     */
     fun search(
         mailboxId: UUID,
-        /** [com.example.yagimail.domain.model.SearchText.terms] で正規化したもの。すべてを含むメールを探す */
         terms: List<String>,
         limit: Int,
     ): List<MailSearchHit>
 
-    /** 全フォルダーを最後に同期し終えた日時。まだなら null */
+    /** 最後に同期し終えた日時。まだなら null */
     fun findSyncedAt(mailboxId: UUID): Instant?
 
     fun saveSyncedAt(
@@ -27,14 +33,20 @@ interface MailIndexRepository {
         syncedAt: Instant,
     )
 
-    /** 保存しているフォルダーと、その UID の UIDVALIDITY */
-    fun findFolders(mailboxId: UUID): Map<String, Long>
+    /** 保存しているフォルダーの UIDVALIDITY と、同期し終えたことがあるか */
+    fun findFolders(mailboxId: UUID): Map<String, IndexedFolder>
 
-    /** フォルダーのメールをすべて削除し、これから保存する UID の UIDVALIDITY を記録する。 */
+    /** フォルダーのメールをすべて削除し、これから保存する UID の UIDVALIDITY を記録する (まだ同期し終えていないことにする)。 */
     fun resetFolder(
         mailboxId: UUID,
         folderId: String,
         uidValidity: Long,
+    )
+
+    /** フォルダーの全メールを同期し終えたことを記録する。 */
+    fun markFolderComplete(
+        mailboxId: UUID,
+        folderId: String,
     )
 
     /** 指定したもの以外のフォルダーを、メールごと削除する。 */
@@ -56,10 +68,14 @@ interface MailIndexRepository {
         mails: List<IndexedMail>,
     )
 
+    /**
+     * 既読・スターを [MailFlagsChange.to] にする。いまの値が [MailFlagsChange.from] のままのメールだけを変える
+     * (同期の間にこの API で既読などにしたメールを、同期の初めの値で戻さないように)。
+     */
     fun updateFlags(
         mailboxId: UUID,
         folderId: String,
-        flags: Map<Long, MailFlags>,
+        changes: Map<Long, MailFlagsChange>,
     )
 
     fun markRead(

@@ -7,11 +7,13 @@ import org.springframework.stereotype.Service
 import java.util.UUID
 
 /**
- * メールボックスの全フォルダーから、件名・差出人・宛先に検索語をすべて含むメールを新しい順に探す。
+ * メールボックスの検索インデックスから、件名・差出人・宛先に検索語をすべて含むメールを新しい順に探す。
+ * 対象のフォルダーは [com.example.yagimail.domain.gateway.MailIndexConnection.listFolderIds] のもの
+ * (Gmail なら「すべてのメール」とゴミ箱・迷惑メール)。
  *
  * IMAP には接続せず、検索インデックスだけで探すのですぐ返せる。インデックスが古ければ、IMAP との同期をバックグラウンドで始める
- * (結果の syncing が true になり、同期し終えると結果に反映される)。
- * 検索語が空なら探さずに同期の状態だけを返すので、検索画面を開いたときに呼べば同期を先に始められる。
+ * (結果の syncing が true になり、同期が進むにつれて結果に反映される)。
+ * 検索語が空 (空白だけを含む) なら探さずに同期の状態だけを返すので、検索画面を開いたときに呼べば同期を先に始められる。
  */
 @Service
 class SearchMailsUseCase(
@@ -37,6 +39,7 @@ class SearchMailsUseCase(
             hasMore = hits.size > limit,
             syncedAt = syncedAt,
             syncing = mailIndexSyncLauncher.isSyncing(mailbox.id),
+            syncFailed = mailIndexSyncLauncher.lastSyncFailed(mailbox.id),
         )
     }
 }

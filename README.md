@@ -46,9 +46,10 @@ Works with Gmail, iCloud Mail and other IMAP/SMTP providers.
   to fit the screen.
 - ⚡ **Instant lists**: the folder list and each folder's first page, as last fetched, appear right away while the
   live list loads from the IMAP server.
-- 🔎 **Fast search**: find mails by subject, sender or recipient across all folders in milliseconds, ignoring case
-  and full-width / half-width differences. The backend keeps an index of the mail headers and syncs it with the
-  IMAP server in the background, so a search never waits for the mail server.
+- 🔎 **Fast search**: find mails by subject, sender or recipient across the whole mailbox (on Gmail, All Mail plus
+  Trash and Spam) in milliseconds, ignoring case and full-width / half-width differences. The backend keeps an index
+  of the mail headers and syncs it with the IMAP server in the background, so a search never waits for the mail
+  server.
 - 🔐 **Secure by default**: Google Sign-In, an HttpOnly `SameSite=Strict` JWT cookie, and mail server passwords
   encrypted with AES-256-GCM that the API never returns. Mail server connections verify TLS and reject private
   addresses.
@@ -297,7 +298,7 @@ The full specification is in [docs/openapi.yaml](docs/openapi.yaml).
 | PATCH  | `/api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/{mailId}/flag` | Toggle star                                |
 | PATCH  | `/api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/read`          | Mark mails as read / unread                |
 | POST   | `/api/v1/mailboxes/{mailboxId}/folders/{folderId}/mails/trash`         | Move mails to trash                        |
-| GET    | `/api/v1/mailboxes/{mailboxId}/mails/search`                           | Search all folders (`q`, `limit`)          |
+| GET    | `/api/v1/mailboxes/{mailboxId}/mails/search`                           | Search the mailbox (`q`, `limit`)          |
 | POST   | `/api/v1/mailboxes/{mailboxId}/mails/send`                             | Send a mail                                |
 
 </details>

@@ -8,7 +8,9 @@ import com.example.yagimail.domain.model.formatReceivedDate
 import jakarta.mail.FetchProfile
 import jakarta.mail.Flags
 import jakarta.mail.Folder
+import jakarta.mail.FolderNotFoundException
 import jakarta.mail.Message
+import jakarta.mail.MessagingException
 import jakarta.mail.Part
 import jakarta.mail.Session
 import jakarta.mail.Store
@@ -43,7 +45,12 @@ class ImapMailGateway(
             try {
                 block(store, folder).also { expunge = expungeOnClose(it) }
             } finally {
-                runCatching { folder.close(expunge) }
+                try {
+                    folder.close(expunge)
+                } catch (e: MessagingException) {
+                    // 元の例外を隠さないように投げない。expunge できなかったときは、削除の印を付けたメールがフォルダーに残る
+                    logger.warn("フォルダーを閉じられませんでした: folder=$folderId, expunge=$expunge, ${e.message}")
+                }
             }
         }
 
@@ -103,16 +110,26 @@ class ImapMailGateway(
         folderId: String,
         mailId: String,
     ): MailDetail? =
-        withFolder(mailbox, folderId, Folder.READ_WRITE) { _, folder ->
-            val message = findByUid(folder, mailId) ?: return@withFolder null
-
-            val uid = if (folder is UIDFolder) folder.getUID(message) else mailId.toLong()
-            val detail = convertToMailDetail(message, uid)
-
-            // 本文 fetch 後に既読化
-            message.setFlag(Flags.Flag.SEEN, true)
-            detail
+        try {
+            withFolder(mailbox, folderId, Folder.READ_WRITE) { _, folder -> getMail(folder, mailId) }
+        } catch (e: FolderNotFoundException) {
+            // 検索結果などから、もうないフォルダーのメールを開いた
+            null
         }
+
+    private fun getMail(
+        folder: Folder,
+        mailId: String,
+    ): MailDetail? {
+        val message = findByUid(folder, mailId) ?: return null
+
+        val uid = if (folder is UIDFolder) folder.getUID(message) else mailId.toLong()
+        val detail = convertToMailDetail(message, uid)
+
+        // 本文 fetch 後に既読化
+        message.setFlag(Flags.Flag.SEEN, true)
+        return detail
+    }
 
     override fun moveToTrash(
         mailbox: Mailbox,
@@ -175,7 +192,7 @@ class ImapMailGateway(
         message: Message,
         uid: Long,
     ): MailDetail {
-        val from = message.from?.firstOrNull()?.toString() ?: "Unknown"
+        val from = message.from?.firstOrNull()?.toString() ?: UNKNOWN_SENDER
         val to =
             message
                 .getRecipients(Message.RecipientType.TO)
@@ -235,7 +252,7 @@ class ImapMailGateway(
         message: Message,
         uid: Long,
     ): MailItem {
-        val from = message.from?.firstOrNull()?.toString() ?: "Unknown"
+        val from = message.from?.firstOrNull()?.toString() ?: UNKNOWN_SENDER
         val flags = message.flags
 
         return MailItem(

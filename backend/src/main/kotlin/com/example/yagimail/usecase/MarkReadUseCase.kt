@@ -23,8 +23,9 @@ class MarkReadUseCase(
     ) {
         val mailbox = mailboxResolver.resolve(userId, mailboxId)
         mailGateway.markRead(mailbox, folderId, mailIds, isRead)
-        logger.updateMailIndexQuietly(mailbox.id) {
-            mailIndexRepository.markRead(mailbox.id, folderId, mailIds.toUids(), isRead)
+        val uids = mailIds.toUids()
+        logger.updateMailIndexQuietly(mailbox.id, folderId, "markRead uids=$uids isRead=$isRead") {
+            mailIndexRepository.markRead(mailbox.id, folderId, uids, isRead)
         }
     }
 }
