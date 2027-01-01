@@ -22,10 +22,10 @@ account, the app asks for the mailbox's IMAP / SMTP settings on `/signup`.
 
 ### Environment Variables
 
-| Name                           | Required | Description                                                                                                     |
-| ------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Yes      | Google OAuth 2.0 Web client ID. Must match the backend's `GOOGLE_CLIENT_ID`. Inlined at build time.             |
-| `BACKEND_URL`                  | No       | Backend base URL for the rewrites, Server Actions and server-side fetches. Defaults to `http://localhost:8080`. |
+| Name                           | Required | Description                                                                                         |
+| ------------------------------ | -------- | --------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Yes      | Google OAuth 2.0 Web client ID. Must match the backend's `GOOGLE_CLIENT_ID`. Inlined at build time. |
+| `BACKEND_URL`                  | No       | Backend base URL for the rewrites and server-side fetches. Defaults to `http://localhost:8080`.     |
 
 Browser-side requests to `/api/v1/*` and `/api/auth/*` are proxied by the rewrites in `next.config.ts` to
 `BACKEND_URL`. The rewrites are resolved when the app is built (`pnpm dev` / `pnpm build`), so a production build
@@ -93,7 +93,7 @@ src/
 ├── components/     # Shared components (ui/, providers/)
 ├── contexts/       # React contexts (auth)
 ├── features/
-│   ├── emails/     # Mail list/detail, compose, actions (Server Actions), hooks, schemas
+│   ├── emails/     # Mail list/detail, compose, API calls (queries and mutations), hooks, schemas
 │   ├── folders/    # Folder list
 │   └── mailboxes/  # Mailbox settings form (signup / settings), signup API, presets
 ├── hooks/          # Shared hooks
@@ -107,10 +107,13 @@ src/
 
 - **Queries** (folders, mail list, mail detail, mailbox settings) are fetched from the browser with TanStack Query
   through the Next.js rewrites, using `lib/client-fetch.ts`. Query keys are scoped by mailbox (`lib/query-keys.ts`).
-- **Mutations** (star, read/unread, trash, send, mailbox settings) run as Server Actions in
-  `features/*/actions/`, which call the backend at `BACKEND_URL` and forward the `auth_token` cookie via
-  `lib/server-fetch.ts`. Actions whose errors the UI shows (mailbox settings) return a result object instead of
-  throwing, because thrown Server Action errors lose their message in production builds.
+- **Mutations** (star, read/unread, trash, send, mailbox settings) are browser calls through the same rewrites
+  (`features/*/api/`, `lib/client-fetch.ts`), run by TanStack Query mutations with optimistic updates. Star,
+  read/unread and trash share a mutation scope, so they reach the mail server one at a time. Mailbox settings return
+  a result object for the errors the form shows instead of throwing. They are not Server Actions: Next.js holds
+  client-side navigation while a Server Action is pending, and runs them one at a time.
 - **Login and signup** are browser `fetch` calls through the `/api/auth/*` rewrite, because the backend sets the
   `auth_token` / `signup_token` cookies with `Set-Cookie`.
+- The `/sp` page loads the mailbox list on the server with `lib/server-fetch.ts`, which forwards the `auth_token`
+  cookie to `BACKEND_URL`.
 - A `401` from the backend sends the user back to `/login` (`clientFetch` and `serverFetch`).

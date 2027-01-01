@@ -1,14 +1,12 @@
-'use server';
-
-import { serverFetch } from '@/lib/server-fetch';
-import { mailFlagPath } from '@/features/emails/api/paths';
+import { clientFetch } from '@/lib/client-fetch';
+import { mailFlagPath } from './paths';
 
 export async function toggleFlag(
   mailboxId: string,
   folderId: string,
   mailId: string,
 ): Promise<{ isStarred: boolean }> {
-  const res = await serverFetch(mailFlagPath(mailboxId, folderId, mailId), {
+  const res = await clientFetch(mailFlagPath(mailboxId, folderId, mailId), {
     method: 'PATCH',
   });
 

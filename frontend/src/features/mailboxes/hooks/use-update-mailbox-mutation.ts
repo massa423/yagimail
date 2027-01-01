@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { updateMailbox } from '@/features/mailboxes/actions/update-mailbox';
+import { updateMailbox } from '@/features/mailboxes/api/update-mailbox';
 import { queryKeys } from '@/lib/query-keys';
 import { type MailboxInput, type UpdateMailboxResult } from '@/types/mailbox';
 

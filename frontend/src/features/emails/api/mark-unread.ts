@@ -1,14 +1,12 @@
-'use server';
-
-import { serverFetch } from '@/lib/server-fetch';
-import { markReadPath } from '@/features/emails/api/paths';
+import { clientFetch } from '@/lib/client-fetch';
+import { markReadPath } from './paths';
 
 export async function markUnread(
   mailboxId: string,
   folderId: string,
   mailIds: string[],
 ): Promise<void> {
-  const res = await serverFetch(markReadPath(mailboxId, folderId), {
+  const res = await clientFetch(markReadPath(mailboxId, folderId), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mailIds, isRead: false }),

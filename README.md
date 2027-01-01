@@ -214,7 +214,7 @@ flowchart LR
     db[("PostgreSQL 18<br/>:5432")]
 
     browser -.->|"sign in"| google
-    browser -->|"ID token · pages<br/>/api/* rewrites<br/>Server Actions"| next
+    browser -->|"ID token · pages<br/>/api/* rewrites"| next
     next -->|"REST + auth_token cookie"| api
     api -->|"IMAP / SMTP"| mail
     api -->|"JDBC"| db

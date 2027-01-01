@@ -57,7 +57,7 @@ cd backend
 2. The backend verifies the token (`VerifyGoogleTokenUseCase`, `LoginUseCase`). For a registered user it sets the `auth_token` cookie (HS256 JWT, `typ=access`, sub = user UUID). For an unregistered one it sets a 15-minute `signup_token` (`typ=signup`) and the frontend goes to `/signup`; `SIGNUP_ALLOWED_EMAILS` limits who may sign up. Tokens are issued and parsed by `security/JwtTokenService`, cookies are built by `security/AuthCookies` (HttpOnly, SameSite=Strict).
 3. `/signup` posts the first mailbox's settings to `POST /api/auth/signup` (`SignUpUseCase`): it checks the IMAP/SMTP connection, then creates the user and mailbox in one transaction and sets `auth_token`.
 4. `JwtCookieFilter` authenticates `/api/v1/**` requests from `auth_token` (principal name = user ID; `Principal.userId()` in controllers). Unauthenticated requests get `401`. `frontend/src/middleware.ts` redirects to `/login` when the cookie is missing (and gates `/signup` on `signup_token`).
-5. Browser-side queries go through the rewrites in `frontend/next.config.ts` (`/api/v1/*`, `/api/auth/*` → `BACKEND_URL`, default `http://localhost:8080`; resolved at build time, so the Docker image takes it as a build arg) using `lib/client-fetch.ts`. Mutations are Server Actions in `features/*/actions/` that call `BACKEND_URL` via `lib/server-fetch.ts`, forwarding the cookie. Both send the user to `/login` on `401`. Login and signup are browser fetches (the backend sets cookies with `Set-Cookie`, which a Server Action would not pass on).
+5. The browser calls the backend through the rewrites in `frontend/next.config.ts` (`/api/v1/*`, `/api/auth/*` → `BACKEND_URL`, default `http://localhost:8080`; resolved at build time, so the Docker image takes it as a build arg). Queries and mutations alike are functions in `features/*/api/` using `lib/client-fetch.ts`, which sends the user to `/login` on `401`. Login, logout and signup use plain `fetch`, so the backend's `Set-Cookie` reaches the browser. The only server-side call is the mailbox list the `/sp` page loads (`lib/server-fetch.ts`, forwarding the cookie). Don't call the API from Server Actions: while one is pending, Next.js holds client-side navigation, and it runs them one at a time.
 
 ### Frontend Code Organization (Bulletproof React)
 
@@ -75,9 +75,9 @@ frontend/src/
 │   ├── ui/                 # UI components (shadcn/ui, header, navigation, icons)
 │   └── providers/          # QueryClientProvider
 ├── features/               # Feature-based modules
-│   ├── emails/             # actions/ (Server Actions), api/, components/, hooks/, schemas/, utils/
+│   ├── emails/             # api/ (queries and mutations), components/, hooks/, schemas/, utils/
 │   ├── folders/            # api/, components/, hooks/
-│   ├── mailboxes/          # Mailbox settings form, signup API, update action, presets
+│   ├── mailboxes/          # Mailbox settings form, signup / update API, presets
 │   └── search/             # Mail search: api/, components/, hooks/
 ├── hooks/                  # Shared custom hooks
 ├── contexts/               # React contexts (auth)
@@ -94,8 +94,9 @@ frontend/src/
 - **Component co-location**: Keep components, their tests, and styles together
 - **Barrel exports**: Use `index.ts` files for clean imports
 - **Server state**: Use TanStack Query (`lib/query-keys.ts` for keys, scoped under `mailbox(mailboxId)`); mutations use optimistic updates via `features/emails/utils/cache-helpers.ts`
+- **Mail mutations in order**: Mutation hooks that change mails (star, read / unread, trash) set `scope: MAIL_MUTATION_SCOPE` (`features/emails/utils/mail-mutation-scope.ts`), so their requests reach the mail server one at a time (optimistic updates still apply at once). Give new ones the same scope
 - **Mailbox scope**: Routes, API paths, query keys and mutation variables all carry `mailboxId`. The UI uses one mailbox per user for now, but don't assume a single mailbox in new code
-- **Server Action errors**: Return a result object for failures the UI must show; thrown errors lose their message in production builds
+- **Mutation errors**: Return a result object for failures the UI must show in a form (`updateMailbox`, `signUp`); otherwise throw and let the mutation hook roll back and toast
 
 ### Backend Code Organization
 

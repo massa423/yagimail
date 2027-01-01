@@ -14,6 +14,7 @@ type MailDetailProps = {
   onReplyClick?: () => void;
   onForwardClick?: () => void;
   onDeleteClick?: () => void;
+  isDeleting?: boolean;
   onStarToggle?: () => void;
 };
 
@@ -22,6 +23,7 @@ export default function MailDetail({
   onReplyClick,
   onForwardClick,
   onDeleteClick,
+  isDeleting = false,
   onStarToggle,
 }: MailDetailProps) {
   return (
@@ -95,7 +97,12 @@ export default function MailDetail({
           >
             転送
           </Button>
-          <Button onClick={onDeleteClick} variant="destructive" size="lg">
+          <Button
+            onClick={onDeleteClick}
+            disabled={isDeleting}
+            variant="destructive"
+            size="lg"
+          >
             削除
           </Button>
         </div>

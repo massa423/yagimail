@@ -2,13 +2,14 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { markRead } from '@/features/emails/actions/mark-read';
-import { markUnread } from '@/features/emails/actions/mark-unread';
+import { markRead } from '@/features/emails/api/mark-read';
+import { markUnread } from '@/features/emails/api/mark-unread';
 import {
   adjustFolder,
   countAffectedRead,
   setReadInPages,
 } from '@/features/emails/utils/cache-helpers';
+import { MAIL_MUTATION_SCOPE } from '@/features/emails/utils/mail-mutation-scope';
 import { queryKeys } from '@/lib/query-keys';
 import { type MailDetail, type MailFolder, type MailItem } from '@/types/mail';
 import { type InfiniteData } from '@tanstack/react-query';
@@ -31,6 +32,7 @@ export function useMarkReadMutation() {
   const qc = useQueryClient();
 
   return useMutation<void, Error, Vars, Ctx>({
+    scope: MAIL_MUTATION_SCOPE,
     mutationFn: ({ mailboxId, folderId, mailIds, isRead }) =>
       isRead
         ? markRead(mailboxId, folderId, mailIds)
