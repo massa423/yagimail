@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { sendMail } from '@/features/emails/actions/send-mail';
+import { sendMail } from '@/features/emails/api/send-mail';
 import { type SendMailPayload } from '@/features/emails/schemas/send-mail-schema';
 import { queryKeys } from '@/lib/query-keys';
 

@@ -2,12 +2,13 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { moveToTrash } from '@/features/emails/actions/move-to-trash';
+import { moveToTrash } from '@/features/emails/api/move-to-trash';
 import {
   adjustFolder,
   countUnreadIn,
   removeFromPages,
 } from '@/features/emails/utils/cache-helpers';
+import { MAIL_MUTATION_SCOPE } from '@/features/emails/utils/mail-mutation-scope';
 import { queryKeys } from '@/lib/query-keys';
 import { type MailFolder, type MailItem } from '@/types/mail';
 import { type InfiniteData } from '@tanstack/react-query';
@@ -28,6 +29,7 @@ export function useMoveToTrashMutation() {
   const qc = useQueryClient();
 
   return useMutation<void, Error, Vars, Ctx>({
+    scope: MAIL_MUTATION_SCOPE,
     mutationFn: ({ mailboxId, folderId, mailIds }) =>
       moveToTrash(mailboxId, folderId, mailIds),
     onMutate: async ({ mailboxId, folderId, mailIds }) => {
@@ -66,6 +68,13 @@ export function useMoveToTrashMutation() {
 
       return { prevList, prevFolders };
     },
+    onSuccess: (_data, { mailIds }) => {
+      toast.success(
+        mailIds.length === 1
+          ? '削除しました'
+          : `${mailIds.length}件のメールを削除しました`,
+      );
+    },
     onError: (_err, { mailboxId, folderId }, ctx) => {
       if (!ctx) return;
       qc.setQueryData(
@@ -77,6 +86,10 @@ export function useMoveToTrashMutation() {
     },
     onSettled: (_data, _err, { mailboxId }) => {
       qc.invalidateQueries({ queryKey: queryKeys.folders(mailboxId) });
+      // The mail page goes back to the search results without waiting, and
+      // their refetch on opening can run before the backend has dropped the
+      // mail from its search index
+      qc.invalidateQueries({ queryKey: queryKeys.mailSearches(mailboxId) });
     },
   });
 }

@@ -9,7 +9,7 @@ const splitAddresses = (value: string): string[] =>
 const invalidEmailMessage = 'メールアドレスの形式が正しくありません';
 const emptyToMessage = '宛先を入力してください';
 
-// バックエンドに送るペイロードの形。Server Action 側の再検証にも使う。
+// バックエンドに送るペイロードの形。
 export const sendMailPayloadSchema = z.object({
   to: z.array(z.email({ error: invalidEmailMessage })).min(1, {
     error: emptyToMessage,

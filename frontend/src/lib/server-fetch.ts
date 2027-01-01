@@ -6,8 +6,8 @@ export function backendUrl(): string {
 }
 
 /**
- * fetch for Server Actions and Server Components. Forwards the auth_token
- * cookie to the backend and redirects to the login page on 401.
+ * fetch for Server Components. Forwards the auth_token cookie to the backend
+ * and redirects to the login page on 401.
  */
 export async function serverFetch(
   path: string,

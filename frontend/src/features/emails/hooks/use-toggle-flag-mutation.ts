@@ -2,12 +2,13 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { toggleFlag } from '@/features/emails/actions/toggle-flag';
+import { toggleFlag } from '@/features/emails/api/toggle-flag';
 import {
   flipStarInPages,
   patchDetail,
   setStarInPages,
 } from '@/features/emails/utils/cache-helpers';
+import { MAIL_MUTATION_SCOPE } from '@/features/emails/utils/mail-mutation-scope';
 import { queryKeys } from '@/lib/query-keys';
 import { type MailDetail, type MailItem } from '@/types/mail';
 import { type InfiniteData } from '@tanstack/react-query';
@@ -28,6 +29,7 @@ export function useToggleFlagMutation() {
   const qc = useQueryClient();
 
   return useMutation<{ isStarred: boolean }, Error, Vars, Ctx>({
+    scope: MAIL_MUTATION_SCOPE,
     mutationFn: ({ mailboxId, folderId, mailId }) =>
       toggleFlag(mailboxId, folderId, mailId),
     onMutate: async ({ mailboxId, folderId, mailId }) => {

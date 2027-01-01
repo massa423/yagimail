@@ -1,14 +1,12 @@
-'use server';
-
-import { serverFetch } from '@/lib/server-fetch';
-import { moveToTrashPath } from '@/features/emails/api/paths';
+import { clientFetch } from '@/lib/client-fetch';
+import { moveToTrashPath } from './paths';
 
 export async function moveToTrash(
   mailboxId: string,
   folderId: string,
   mailIds: string[],
 ): Promise<void> {
-  const res = await serverFetch(moveToTrashPath(mailboxId, folderId), {
+  const res = await clientFetch(moveToTrashPath(mailboxId, folderId), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mailIds }),

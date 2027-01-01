@@ -1,11 +1,6 @@
-'use server';
-
-import { serverFetch } from '@/lib/server-fetch';
-import { sendMailPath } from '@/features/emails/api/paths';
-import {
-  sendMailPayloadSchema,
-  type SendMailPayload,
-} from '@/features/emails/schemas/send-mail-schema';
+import { clientFetch } from '@/lib/client-fetch';
+import { type SendMailPayload } from '@/features/emails/schemas/send-mail-schema';
+import { sendMailPath } from './paths';
 
 /**
  * メールを送信する。
@@ -23,12 +18,9 @@ import {
  */
 export async function sendMail(
   mailboxId: string,
-  input: SendMailPayload,
+  payload: SendMailPayload,
 ): Promise<void> {
-  // Server Action は公開エンドポイントのため、サーバー側でも再検証する
-  const payload = sendMailPayloadSchema.parse(input);
-
-  const res = await serverFetch(sendMailPath(mailboxId), {
+  const res = await clientFetch(sendMailPath(mailboxId), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
