@@ -6,6 +6,7 @@ import com.example.yagimail.domain.gateway.MailIndexRepository
 import com.example.yagimail.domain.gateway.MailIndexSource
 import com.example.yagimail.domain.gateway.MailboxRepository
 import com.example.yagimail.domain.gateway.UserRepository
+import com.example.yagimail.domain.model.IndexedFolder
 import com.example.yagimail.domain.model.IndexedMail
 import com.example.yagimail.domain.model.MailFlags
 import com.example.yagimail.domain.model.Mailbox
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.ArgumentMatchers.isNull
+import org.mockito.BDDMockito.given
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.springframework.beans.factory.annotation.Autowired
@@ -38,6 +40,7 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -61,7 +64,8 @@ class FakeMailIndexSource(
                     block: (MailIndexFolder) -> T,
                 ): T {
                     if (folderId in failingFolders) throw MessagingException("Folder cannot be opened: $folderId")
-                    return block(folders.getValue(folderId))
+                    // 本物と同じく、開くたびに listFlags からやり直す
+                    return block(folders.getValue(folderId).also { it.open() })
                 }
             },
         )
@@ -76,11 +80,31 @@ class FakeIndexFolder(
     /** fetchHeaders に渡された UID (呼ばれた順) */
     val fetched = mutableListOf<List<Long>>()
 
-    override fun listFlags(): Map<Long, MailFlags> = mails.mapValues { it.value.flags }
+    /** fetchHeaders がこの回数目 (1 から) で接続が切れたように失敗する */
+    var failOnFetch: Int? = null
+
+    /** listFlags が IMAP から読んだ直後に呼ぶ (同期の途中でこの API を使ったことにする) */
+    var afterListFlags: () -> Unit = {}
+
+    // 本物の IndexFolder と同じく、listFlags で返した UID のヘッダーだけを取得できる
+    private var listed: Set<Long>? = null
+
+    fun open() {
+        listed = null
+    }
+
+    override fun listFlags(): Map<Long, MailFlags> {
+        val flags = mails.mapValues { it.value.flags }
+        listed = flags.keys.toSet()
+        afterListFlags()
+        return flags
+    }
 
     override fun fetchHeaders(uids: List<Long>): List<IndexedMail> {
+        val listed = checkNotNull(listed) { "listFlags must be called before fetchHeaders" }
         fetched += uids
-        return uids.mapNotNull { mails[it] }
+        if (fetched.size == failOnFetch) throw MessagingException("Connection reset")
+        return uids.filter { it in listed }.mapNotNull { mails[it] }
     }
 }
 
@@ -92,7 +116,7 @@ fun indexedMail(
     fromName: String = "Alice",
     fromAddress: String = "alice@example.com",
     recipients: List<String> = listOf("Taro taro@example.com"),
-    receivedAt: Instant = BASE_TIME.plusSeconds(uid * 60),
+    receivedAt: Instant? = BASE_TIME.plusSeconds(uid * 60),
     flags: MailFlags = MailFlags(isRead = false, isStarred = false),
 ) = IndexedMail(uid, subject, fromName, fromAddress, recipients, receivedAt, flags)
 
@@ -200,29 +224,115 @@ class MailIndexIntegrationTest {
 
         assertEquals(emptyList(), search(mailbox, "古い"))
         assertEquals(listOf("INBOX" to "1"), search(mailbox, "新しい"))
-        assertEquals(mapOf("INBOX" to 2L), repository.findFolders(mailbox.id))
+        assertEquals(mapOf("INBOX" to IndexedFolder(uidValidity = 2, isComplete = true)), repository.findFolders(mailbox.id))
     }
 
     @Test
-    fun `開けないフォルダがあっても他は同期し、どのフォルダも開けなければ同期し終えたことにしない`() {
-        val partly = createMailbox()
+    fun `以前に同期し終えたフォルダが開けなくなっても、その行は残し、他を同期すれば同期し終えたことにする`() {
+        val mailbox = createMailbox()
+        val inbox = FakeIndexFolder(1, listOf(indexedMail(1)))
+        val source =
+            FakeMailIndexSource(linkedMapOf("INBOX" to inbox, "Work" to FakeIndexFolder(1, listOf(indexedMail(1, subject = "仕事")))))
+        val sync = SyncMailIndexUseCase(source, repository)
+        sync.execute(mailbox)
+        repository.saveSyncedAt(mailbox.id, Instant.EPOCH)
+
+        source.failingFolders = setOf("Work")
+        inbox.mails[2] = indexedMail(2)
+        sync.execute(mailbox)
+
+        assertEquals(listOf("Work" to "1"), search(mailbox, "仕事"))
+        assertEquals(setOf(1L, 2L), repository.findFlags(mailbox.id, "INBOX").keys)
+        assertTrue(assertNotNull(repository.findSyncedAt(mailbox.id)) > Instant.EPOCH)
+    }
+
+    @Test
+    fun `初めてのフォルダを同期できなければ、他のフォルダを保存しても同期し終えたことにしない`() {
+        val mailbox = createMailbox()
         val source =
             FakeMailIndexSource(
                 linkedMapOf(
                     "INBOX" to FakeIndexFolder(1, listOf(indexedMail(1))),
-                    "Broken" to FakeIndexFolder(1, emptyList()),
+                    "New" to FakeIndexFolder(1, emptyList()),
                 ),
             )
-        source.failingFolders = setOf("Broken")
-        SyncMailIndexUseCase(source, repository).execute(partly)
+        source.failingFolders = setOf("New")
 
-        assertEquals(1, repository.findFlags(partly.id, "INBOX").size)
-        assertNotNull(repository.findSyncedAt(partly.id))
+        assertFailsWith<IllegalStateException> { SyncMailIndexUseCase(source, repository).execute(mailbox) }
 
-        val down = createMailbox()
-        source.failingFolders = setOf("INBOX", "Broken")
-        assertFailsWith<IllegalStateException> { SyncMailIndexUseCase(source, repository).execute(down) }
-        assertNull(repository.findSyncedAt(down.id))
+        assertEquals(1, repository.findFlags(mailbox.id, "INBOX").size)
+        assertNull(repository.findSyncedAt(mailbox.id))
+    }
+
+    @Test
+    fun `どのフォルダも開けなければ、以前に同期し終えたフォルダでも同期し終えたことにしない`() {
+        val mailbox = createMailbox()
+        val source = FakeMailIndexSource(linkedMapOf("INBOX" to FakeIndexFolder(1, listOf(indexedMail(1)))))
+        val sync = SyncMailIndexUseCase(source, repository)
+        sync.execute(mailbox)
+        val syncedAt = repository.findSyncedAt(mailbox.id)
+
+        source.failingFolders = setOf("INBOX")
+
+        assertFailsWith<IllegalStateException> { sync.execute(mailbox) }
+        assertEquals(syncedAt, repository.findSyncedAt(mailbox.id))
+    }
+
+    @Test
+    fun `フォルダが1つもなければ、インデックスを消さずに失敗する`() {
+        val mailbox = createMailbox()
+        val source = FakeMailIndexSource(linkedMapOf("INBOX" to FakeIndexFolder(1, listOf(indexedMail(1)))))
+        val sync = SyncMailIndexUseCase(source, repository)
+        sync.execute(mailbox)
+
+        source.folders.clear()
+
+        assertFailsWith<IllegalStateException> { sync.execute(mailbox) }
+        assertEquals(1, repository.findFlags(mailbox.id, "INBOX").size)
+    }
+
+    @Test
+    fun `初めての同期が途中で失敗しても、保存済みの新しいメールは検索でき、次の同期は残りだけ取得する`() {
+        val mailbox = createMailbox()
+        val inbox = FakeIndexFolder(uidValidity = 1, mails = (1L..1200L).map { indexedMail(it, subject = "お知らせ $it") })
+        inbox.failOnFetch = 2
+        val sync = SyncMailIndexUseCase(FakeMailIndexSource(linkedMapOf("INBOX" to inbox)), repository)
+
+        assertFailsWith<IllegalStateException> { sync.execute(mailbox) }
+
+        assertEquals(listOf("INBOX" to "1200"), search(mailbox, "お知らせ", limit = 1))
+        assertEquals((701L..1200L).toSet(), repository.findFlags(mailbox.id, "INBOX").keys)
+        assertNull(repository.findSyncedAt(mailbox.id))
+        assertEquals(mapOf("INBOX" to IndexedFolder(uidValidity = 1, isComplete = false)), repository.findFolders(mailbox.id))
+
+        inbox.failOnFetch = null
+        inbox.fetched.clear()
+        sync.execute(mailbox)
+
+        assertEquals(listOf((700L downTo 201L).toList(), (200L downTo 1L).toList()), inbox.fetched)
+        assertEquals(1200, repository.findFlags(mailbox.id, "INBOX").size)
+        assertNotNull(repository.findSyncedAt(mailbox.id))
+        assertEquals(mapOf("INBOX" to IndexedFolder(uidValidity = 1, isComplete = true)), repository.findFolders(mailbox.id))
+    }
+
+    @Test
+    fun `同期の途中にこのAPIで変えた既読とスターを、同期の初めの値で戻さない`() {
+        val mailbox = createMailbox()
+        val inbox = FakeIndexFolder(1, listOf(indexedMail(1), indexedMail(2)))
+        val sync = SyncMailIndexUseCase(FakeMailIndexSource(linkedMapOf("INBOX" to inbox)), repository)
+        sync.execute(mailbox)
+
+        // 1 はほかのメールソフトで既読にされた。IMAP から読んだ後に、この API で 1 にスターを付け、2 を既読にした
+        inbox.mails[1] = indexedMail(1, flags = MailFlags(isRead = true, isStarred = false))
+        inbox.afterListFlags = {
+            repository.markStarred(mailbox.id, "INBOX", 1, isStarred = true)
+            repository.markRead(mailbox.id, "INBOX", listOf(2L), isRead = true)
+        }
+        sync.execute(mailbox)
+
+        val flags = repository.findFlags(mailbox.id, "INBOX")
+        assertTrue(assertNotNull(flags[1]).isStarred)
+        assertTrue(assertNotNull(flags[2]).isRead)
     }
 
     @Test
@@ -245,6 +355,7 @@ class MailIndexIntegrationTest {
         assertEquals(listOf("INBOX" to "2", "INBOX" to "1"), search(mailbox, "お知らせ　ｙａｇｉｍａｉｌ"))
         assertEquals(listOf("INBOX" to "1"), search(mailbox, "リリース お知らせ"))
         assertEquals(listOf("INBOX" to "3"), search(mailbox, "TEAM@goat"))
+        assertEquals(listOf("INBOX" to "3", "INBOX" to "2", "INBOX" to "1"), search(mailbox, "alice@example"))
         assertEquals(listOf("INBOX" to "2"), search(mailbox, "お知らせ", limit = 1))
     }
 
@@ -304,6 +415,7 @@ class MailIndexIntegrationTest {
         assertEquals("仕事/2026", body["mails"][0]["folderId"].asString())
         assertTrue(body["hasMore"].asBoolean())
         assertTrue(body["syncedAt"].isNull)
+        assertFalse(body["syncFailed"].asBoolean())
 
         val empty = jsonMapper.readTree(getSearch(mailbox.id, owner, "  ").body())
         assertEquals(0, empty["mails"].size())
@@ -311,6 +423,64 @@ class MailIndexIntegrationTest {
         verify(syncLauncher, times(2)).syncIfStale(eq(mailbox) ?: mailbox, isNull(), any(Instant::class.java) ?: Instant.EPOCH)
 
         assertEquals(404, getSearch(mailbox.id, createUser(), "請求書").statusCode())
+        // 他人のメールボックスでは同期を始めない
+        verify(syncLauncher, times(2)).syncIfStale(any(Mailbox::class.java) ?: mailbox, any(), any(Instant::class.java) ?: Instant.EPOCH)
+    }
+
+    @Test
+    fun `APIは直前の同期が失敗したことを返す`() {
+        val owner = createUser()
+        val mailbox = createMailbox(owner)
+        given(syncLauncher.lastSyncFailed(mailbox.id)).willReturn(true)
+
+        val body = jsonMapper.readTree(getSearch(mailbox.id, owner, "").body())
+
+        assertTrue(body["syncFailed"].asBoolean())
+    }
+
+    @Test
+    fun `ヘッダーのNUL文字は取り除いて保存し、検索語のNUL文字も無視する`() {
+        val mailbox = createMailbox()
+        repository.save(
+            mailbox.id,
+            "INBOX",
+            listOf(indexedMail(1, subject = "a\u0000b 請求", fromName = "x\u0000y", recipients = listOf("t\u0000@example.com"))),
+        )
+
+        val hits = repository.search(mailbox.id, SearchText.terms("請求\u0000"), 10)
+
+        assertEquals(listOf("ab 請求"), hits.map { it.mail.subject })
+        assertEquals("xy", hits.single().mail.displayName)
+        assertEquals(listOf("INBOX" to "1"), search(mailbox, "t@example"))
+    }
+
+    @Test
+    fun `日時のないメールは最後に並べて日時を空で返し、件名や差出人のないメールは一覧と同じ表示にする`() {
+        val mailbox = createMailbox()
+        repository.save(
+            mailbox.id,
+            "INBOX",
+            listOf(
+                indexedMail(
+                    1,
+                    subject = "",
+                    fromName = "",
+                    fromAddress = "",
+                    recipients = listOf("Team team@example.com"),
+                    receivedAt = null,
+                ),
+                indexedMail(2, recipients = listOf("Team team@example.com")),
+            ),
+        )
+
+        val hits = repository.search(mailbox.id, SearchText.terms("team"), 10)
+
+        assertEquals(listOf("2", "1"), hits.map { it.mail.id })
+        assertEquals("", hits[1].mail.receivedDate)
+        assertEquals("(No Subject)", hits[1].mail.subject)
+        assertEquals("Unknown", hits[1].mail.displayName)
+        // 表示のための文字では見つからない
+        assertEquals(emptyList(), search(mailbox, "unknown"))
     }
 
     @Test

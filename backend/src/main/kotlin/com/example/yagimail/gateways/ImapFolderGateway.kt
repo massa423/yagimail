@@ -4,6 +4,7 @@ import com.example.yagimail.domain.gateway.FolderGateway
 import com.example.yagimail.domain.model.Folder
 import com.example.yagimail.domain.model.FolderType
 import com.example.yagimail.domain.model.Mailbox
+import org.eclipse.angus.mail.imap.IMAPFolder
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import jakarta.mail.Folder as MailFolder
@@ -38,7 +39,7 @@ class ImapFolderGateway(
             "bulk mail" to SystemFolder.SPAM,
             "[gmail]/spam" to SystemFolder.SPAM,
             "archive" to SystemFolder.ARCHIVE,
-            "[gmail]/all mail" to SystemFolder.ARCHIVE,
+            "[gmail]/all mail" to SystemFolder.ALL_MAIL,
         )
 
     override fun getFolderList(mailbox: Mailbox): List<Folder> =
@@ -50,7 +51,7 @@ class ImapFolderGateway(
                 // メッセージを保持できないフォルダ（サブフォルダコンテナ等）はスキップ
                 if (mailFolder.type and MailFolder.HOLDS_MESSAGES == 0) continue
 
-                val systemFolder = detectSystemFolder(mailFolder.fullName, mailbox)
+                val systemFolder = detectSystemFolder(mailFolder, mailbox)
                 val (messagesTotal, messagesUnread) = getMessageCounts(mailFolder)
                 val folder =
                     Folder(
@@ -74,15 +75,20 @@ class ImapFolderGateway(
         }
 
     // メールボックスに設定されたゴミ箱・送信済みフォルダーを優先し、
-    // それ以外は主要プロバイダーの英語名から判定する
+    // それ以外は主要プロバイダーの英語名から判定する。
+    // 「すべてのメール」は検索結果のフォルダー名にもなるので、表示言語で名前の変わる Gmail でも \All 属性で見分ける
     private fun detectSystemFolder(
-        fullName: String,
+        mailFolder: MailFolder,
         mailbox: Mailbox,
     ): SystemFolder? =
-        when (fullName) {
+        when (mailFolder.fullName) {
             mailbox.trashFolder -> SystemFolder.TRASH
             mailbox.sentFolder -> SystemFolder.SENT
-            else -> systemFolderMap[fullName.lowercase()]
+            else ->
+                systemFolderMap[mailFolder.fullName.lowercase()]
+                    ?: SystemFolder.ALL_MAIL.takeIf {
+                        (mailFolder as? IMAPFolder)?.attributes.orEmpty().any { it.equals("\\All", ignoreCase = true) }
+                    }
         }
 
     // 開かずに数える。開いていないフォルダーの件数は STATUS で取られ、結果が少しの間キャッシュされるので
@@ -106,5 +112,6 @@ class ImapFolderGateway(
         TRASH("ゴミ箱"),
         SPAM("スパム"),
         ARCHIVE("アーカイブ"),
+        ALL_MAIL("すべてのメール"),
     }
 }

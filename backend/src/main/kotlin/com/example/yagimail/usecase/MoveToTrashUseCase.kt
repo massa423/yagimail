@@ -23,6 +23,7 @@ class MoveToTrashUseCase(
     ) {
         val mailbox = mailboxResolver.resolve(userId, mailboxId)
         mailGateway.moveToTrash(mailbox, folderId, mailIds)
-        logger.updateMailIndexQuietly(mailbox.id) { mailIndexRepository.delete(mailbox.id, folderId, mailIds.toUids()) }
+        val uids = mailIds.toUids()
+        logger.updateMailIndexQuietly(mailbox.id, folderId, "delete uids=$uids") { mailIndexRepository.delete(mailbox.id, folderId, uids) }
     }
 }

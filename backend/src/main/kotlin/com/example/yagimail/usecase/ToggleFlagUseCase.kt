@@ -23,7 +23,9 @@ class ToggleFlagUseCase(
         val mailbox = mailboxResolver.resolve(userId, mailboxId)
         val isStarred = mailGateway.toggleFlag(mailbox, folderId, mailId)
         mailId.toLongOrNull()?.let { uid ->
-            logger.updateMailIndexQuietly(mailbox.id) { mailIndexRepository.markStarred(mailbox.id, folderId, uid, isStarred) }
+            logger.updateMailIndexQuietly(mailbox.id, folderId, "markStarred uid=$uid isStarred=$isStarred") {
+                mailIndexRepository.markStarred(mailbox.id, folderId, uid, isStarred)
+            }
         }
         return isStarred
     }

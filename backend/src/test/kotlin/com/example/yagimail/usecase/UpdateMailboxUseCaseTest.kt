@@ -35,6 +35,7 @@ class UpdateMailboxUseCaseTest {
     private val mailListSnapshotRepository = mock(MailListSnapshotRepository::class.java)
     private val mailIndexRepository = mock(MailIndexRepository::class.java)
     private val verifier = mock(MailConnectionVerifier::class.java)
+    private val syncLauncher = mock(MailIndexSyncLauncher::class.java)
     private val transactionManager =
         mock(PlatformTransactionManager::class.java).also {
             given(it.getTransaction(any())).willReturn(SimpleTransactionStatus())
@@ -47,6 +48,7 @@ class UpdateMailboxUseCaseTest {
             mailListSnapshotRepository,
             mailIndexRepository,
             verifier,
+            syncLauncher,
             TransactionTemplate(transactionManager),
         )
 
@@ -77,12 +79,13 @@ class UpdateMailboxUseCaseTest {
     }
 
     @Test
-    fun `保存したフォルダ一覧とメール一覧と検索インデックスは前の設定のものなので削除する`() {
+    fun `保存したフォルダ一覧とメール一覧と検索インデックスは前の設定のものなので削除し、次の検索ですぐ同期できるようにする`() {
         useCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, input)
 
         verify(snapshotRepository).delete(TEST_MAILBOX_ID)
         verify(mailListSnapshotRepository).deleteAll(TEST_MAILBOX_ID)
         verify(mailIndexRepository).deleteAll(TEST_MAILBOX_ID)
+        verify(syncLauncher).onMailboxUpdated(TEST_MAILBOX_ID)
     }
 
     @Test
@@ -94,7 +97,7 @@ class UpdateMailboxUseCaseTest {
         assertFailsWith<MailConnectionException> { useCase.execute(TEST_USER_ID, TEST_MAILBOX_ID, input) }
 
         verify(mailboxRepository, never()).update(any(Mailbox::class.java) ?: current)
-        verifyNoInteractions(snapshotRepository, mailListSnapshotRepository, mailIndexRepository)
+        verifyNoInteractions(snapshotRepository, mailListSnapshotRepository, mailIndexRepository, syncLauncher)
     }
 
     @Test

@@ -19,6 +19,7 @@ class UpdateMailboxUseCase(
     private val mailListSnapshotRepository: MailListSnapshotRepository,
     private val mailIndexRepository: MailIndexRepository,
     private val mailConnectionVerifier: MailConnectionVerifier,
+    private val mailIndexSyncLauncher: MailIndexSyncLauncher,
     private val transactionTemplate: TransactionTemplate,
 ) {
     fun execute(
@@ -36,6 +37,8 @@ class UpdateMailboxUseCase(
             mailListSnapshotRepository.deleteAll(updated.id)
             mailIndexRepository.deleteAll(updated.id)
         }
+        // 前の設定で走っている同期は、設定の変化に気づいて止まり、書き込んだ分を消す
+        mailIndexSyncLauncher.onMailboxUpdated(updated.id)
         return updated
     }
 }

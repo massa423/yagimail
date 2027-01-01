@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Loader2, RotateCw, Search, X } from 'lucide-react';
 import { Header, BottomNavigation } from '@/components';
 import { Button } from '@/components/ui/button';
@@ -8,7 +9,10 @@ import { Input } from '@/components/ui/input';
 import { MailListSkeleton } from '@/features/emails';
 import { useFolderNames } from '@/features/folders/hooks/use-folder-names';
 import { SearchResults } from '@/features/search';
-import { useMailSearchQuery } from '@/features/search/hooks/use-mail-search-query';
+import {
+  MAX_QUERY_LENGTH,
+  useMailSearchQuery,
+} from '@/features/search/hooks/use-mail-search-query';
 import { useDebouncedValue } from '@/hooks';
 import { mailboxRoute, searchRoute } from '@/utils/navigation';
 
@@ -18,14 +22,14 @@ const DEBOUNCE_MS = 200;
 
 type SearchPageClientProps = {
   mailboxId: string;
-  initialQuery: string;
 };
 
-export function SearchPageClient({
-  mailboxId,
-  initialQuery,
-}: SearchPageClientProps) {
-  const [input, setInput] = useState(initialQuery);
+export function SearchPageClient({ mailboxId }: SearchPageClientProps) {
+  // From the client's URL, not the page's props: coming back to this page
+  // with the browser's back button reuses the page as first loaded, whose
+  // props have the query from before the user typed
+  const searchParams = useSearchParams();
+  const [input, setInput] = useState(() => searchParams.get('q') ?? '');
   const query = useDebouncedValue(input.trim(), DEBOUNCE_MS);
   // Opening the page searches with an empty query too: the backend then
   // starts syncing its index if it is old, before the user has typed
@@ -53,6 +57,7 @@ export function SearchPageClient({
         placeholder="Search emails"
         aria-label="Search emails"
         enterKeyHint="search"
+        maxLength={MAX_QUERY_LENGTH}
         autoFocus
         className="h-8 pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden"
       />
@@ -102,12 +107,29 @@ export function SearchPageClient({
         </div>
       ) : (
         data && (
-          <SearchResults
-            mailboxId={mailboxId}
-            query={data.query}
-            result={data}
-            folderNames={folderNames}
-          />
+          <>
+            {isError && (
+              // A refetch failed: the results are from the last good request
+              <div
+                role="alert"
+                className="flex items-center justify-center gap-2 px-3 pt-3 text-xs text-muted-foreground"
+              >
+                <span>Could not refresh the results.</span>
+                <Button variant="outline" size="sm" onClick={() => refetch()}>
+                  <RotateCw />
+                  Try again
+                </Button>
+              </div>
+            )}
+            <SearchResults
+              mailboxId={mailboxId}
+              query={data.query}
+              // The page stops asking after an error, so don't say that a
+              // sync is still running
+              result={isError ? { ...data, syncing: false } : data}
+              folderNames={folderNames}
+            />
+          </>
         )
       )}
 

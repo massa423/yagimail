@@ -520,26 +520,40 @@ paths:
 
   /api/v1/mailboxes/{mailboxId}/mails/search:
     get:
-      summary: Search mails in all folders
+      summary: Search all mails of a mailbox
       description: |
-        Returns the mails whose subject, sender (name and address) or
-        recipients (To / Cc) contain every whitespace-separated word of `q`,
-        newest first, across all folders. Matching is by substring and ignores
-        letter case and full-width / half-width differences (both sides are
-        NFKC-normalized). Mail bodies are not searched.
+        Returns the mails where every whitespace-separated word of `q` appears
+        in the subject, the sender (name or address) or the recipients (To /
+        Cc, first 50), newest first; different words may match different
+        fields. Matching is by substring and ignores letter case and
+        full-width / half-width differences (both sides are NFKC-normalized).
+        Mail bodies are not searched.
+
+        The folders searched are chosen so that every mail is found once: on
+        servers with an all-mail folder (`\All`, such as Gmail's All Mail),
+        that folder plus Trash (`\Trash`) and Spam (`\Junk`); otherwise every
+        folder except virtual ones that collect mails of other folders
+        (`\Flagged`, `\Important`). On Gmail the hits are therefore in All
+        Mail, whatever labels the mails have.
 
         The search reads the backend's index of the mailbox and never contacts
         the IMAP server, so it answers in milliseconds. The index is kept in
         sync with the IMAP server in the background: a request starts a sync
-        when the last one is more than a minute old, and `syncing` is `true`
-        until it ends (poll to see its results). A sync fetches only what
-        changed: headers of new mails, removed mails, and read / star state.
-        The first sync of a mailbox fetches the headers of every mail, newest
-        first, so until it ends (`syncedAt` is `null`) only part of the mails
-        can be found. The index is dropped when the mailbox's settings change.
+        when the last one started or ended more than a minute ago, and
+        `syncing` is `true` while it runs (poll to see the results fill in). A
+        sync lists the UID and read / star flags of every mail to find removed
+        mails and flag changes, and fetches headers only for new mails. The
+        first sync of a mailbox fetches the headers of every mail, folder by
+        folder and the most recently added first within a folder, so until it
+        ends (`syncedAt` is `null`) only part of the mails can be found.
+        Read / star / trash changes made through this API on a folder other
+        than the one a hit is in (e.g. on INBOX for a hit in Gmail's All Mail)
+        show in the results after the next sync. The index is dropped when the
+        mailbox's settings change.
 
-        An empty `q` searches nothing and only returns the index state, which
-        also starts a sync if needed: call it when the search screen opens.
+        An empty or whitespace-only `q` searches nothing and only returns the
+        index state, which also starts a sync if needed: call it when the
+        search screen opens.
       operationId: searchMails
       tags:
         - mails
@@ -571,7 +585,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MailSearchResponse"
         "400":
-          description: "`limit` is outside 1–200, or `q` is longer than 200 characters"
+          description: "`limit` is not an integer in 1–200, or `q` is longer than 200 characters"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1010,7 +1024,7 @@ components:
         - system
         - user
       description: |
-        - `system`: Built-in IMAP folder (INBOX, Sent, Drafts, Trash, Spam, Archive)
+        - `system`: Built-in IMAP folder (INBOX, Sent, Drafts, Trash, Spam, Archive, All Mail)
         - `user`: User-created folder
 
     FolderResponse:
@@ -1052,7 +1066,7 @@ components:
           items:
             $ref: "#/components/schemas/FolderResponse"
           description: |
-            Sorted in this order: INBOX → Sent → Drafts → Trash → Spam → Archive → user folders
+            Sorted in this order: INBOX → Sent → Drafts → Trash → Spam → Archive → All Mail (Gmail's, also found by its `\All` attribute when its name is localized) → user folders
         syncedAt:
           type: string
           format: date-time
@@ -1094,8 +1108,8 @@ components:
           example: true
         senderIcon:
           type: string
-          description: Single character used as sender icon (first letter of display name)
-          example: J
+          description: Kind of icon to show for the sender. Currently always `user`
+          example: user
 
     MailSearchHit:
       description: A mail found by search, with the folder it is in
@@ -1117,6 +1131,7 @@ components:
         - hasMore
         - syncedAt
         - syncing
+        - syncFailed
       properties:
         mails:
           type: array
@@ -1132,11 +1147,22 @@ components:
             - string
             - "null"
           format: date-time
-          description: When the index last finished syncing every folder with the IMAP server. `null` until the first sync ends
+          description: |
+            When the last sync of the index with the IMAP server ended. A sync
+            counts even if some folders could not be read, as long as each of
+            them had been synced before (they are retried next time). `null`
+            until the first sync ends
           example: "2026-12-16T13:43:39.507938Z"
         syncing:
           type: boolean
-          description: The index is being synced with the IMAP server now; the results may change when it ends
+          description: The index is being synced with the IMAP server now (by the backend process that answered); the results may change while it runs
+          example: false
+        syncFailed:
+          type: boolean
+          description: |
+            The last sync failed (e.g. the IMAP server rejected the password),
+            so the results are as of `syncedAt`. Reset when a sync succeeds or
+            the mailbox's settings change
           example: false
 
     MailDetail:

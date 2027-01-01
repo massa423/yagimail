@@ -15,7 +15,7 @@ export const mailRoute = (
   `${folderRoute(mailboxId, folderId)}/mail/${encodeURIComponent(mailId)}` +
   (backPath ? `?${new URLSearchParams({ back: backPath })}` : '');
 
-// A back path taken from the URL, only if it is a page of the same mailbox
+// A back path taken from the URL, only if it starts with this mailbox's path
 // (so a crafted link cannot send the back button to another site)
 export const sameMailboxPath = (
   mailboxId: string,
